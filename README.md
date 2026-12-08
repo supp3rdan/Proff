@@ -1,8 +1,18 @@
 # Proff
 
-Gerador de **plano de aula**, **slides**, **avaliação com gabarito conferido** e **aula interativa** de Matemática para o Ensino Médio, com APIs **gratuitas** de IA.
+Gerador de plano de aula, slides e prova com gabarito conferido para Matemática do Ensino Médio, com IA gratuita, BNCC e exportação para PowerPoint.
 
 🌐 **Produção:** [proff-math.vercel.app](https://proff-math.vercel.app/) · apresentação: [proff-math.vercel.app/conheca](https://proff-math.vercel.app/conheca/)
+
+## Demonstração
+
+🔗 **Versão online:** [proff-math.vercel.app](https://proff-math.vercel.app/)
+
+| Geração da aula | Slides gerados |
+|---|---|
+| ![Formulário de nova aula: série, assunto, nível da turma e pedido do professor](docs/screenshots/geracao-de-aula.png) | ![Aba de slides de uma aula de Função afim, com os botões Apresentar e Baixar .pptx](docs/screenshots/slides.png) |
+
+Prints capturados no modo de demonstração (`npm run demo`), que roda sem Supabase e com IA simulada: para testar, entre com qualquer e-mail.
 
 ## Problema que resolve
 
@@ -106,3 +116,7 @@ test/                    testes de unidade, integração e SymPy
 - Conteúdo gerado por IA: revise antes de usar em sala. A conferência do gabarito reduz, mas não elimina, erros.
 - O resumo das habilidades da BNCC é curto; o texto oficial está em http://basenacionalcomum.mec.gov.br/.
 - Fórmulas, PowerPoint e QR Code dependem de bibliotecas da CDN jsDelivr; sem acesso a ela, esses recursos não carregam.
+
+## Licença
+
+Distribuído sob a licença MIT. Veja [`LICENSE`](LICENSE).
