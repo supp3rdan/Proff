@@ -48,7 +48,7 @@ export function montarSlide(slide, { fragmentos = true } = {}) {
     case 'capa':
       anexar(
         sec,
-        el('span', { classe: 'capa-rotulo', texto: 'Matemática' }),
+        el('span', { classe: 'capa-rotulo', texto: slide.rotulo || 'Matemática' }),
         el('h1', { texto: slide.titulo }),
         el('p', { classe: 'subtitulo', texto: slide.subtitulo }),
         el('span', { classe: 'capa-pi', 'aria-hidden': 'true', texto: 'π' })

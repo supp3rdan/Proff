@@ -5,22 +5,25 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, carregando, mostrarErro,
+  renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
+import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO } from '../../core/catalogo.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
 import { SECOES } from '../../core/estrutura.js?v=__VERSAO__';
 import { dadosDaPagina } from '../../core/interativa.js?v=__VERSAO__';
 import { montarPaginaInterativa } from '../../interativa/montar.js?v=__VERSAO__';
 
+// [aba, rótulo, parte da aula que ela mostra]
 const ABAS = [
-  ['plano', 'Plano de aula'],
-  ['slides', 'Slides'],
-  ['avaliacao', 'Avaliação'],
-  ['gabarito', 'Gabarito'],
-  ['interativa', 'Aula interativa'],
-  ['resultados', 'Resultados dos alunos'],
+  ['plano', 'Plano de aula', 'plano'],
+  ['slides', 'Slides', 'slides'],
+  ['avaliacao', 'Avaliação', 'prova'],
+  ['gabarito', 'Gabarito', 'prova'],
+  ['interativa', 'Aula interativa', 'interativa'],
+  ['resultados', 'Resultados dos alunos', 'interativa'],
 ];
+export const AVISO_IA = 'Conteúdo gerado por IA: revise antes de usar em sala.';
 const QR_JS = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 
 export async function telaAula(alvo, aulaId, ctx) {
@@ -40,7 +43,10 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   const estado = () => t.aula.estado || {};
-  const entrada = () => ({ serie: String(t.aula.serie), assunto: t.aula.assunto });
+  const materia = () => t.aula.materia || MATERIA_PADRAO;
+  const etapa = () => t.aula.etapa || etapaDaSerie(t.aula.serie);
+  const entrada = () => ({ etapa: etapa(), serie: String(t.aula.serie), materia: materia(), assunto: t.aula.assunto });
+  const disponivel = (aba) => parteDisponivel(materia(), ABAS.find(([id]) => id === aba)?.[2]);
   const ativa = (tipo) => t.tarefas.find((x) => x.tipo === tipo && ['pendente', 'rodando'].includes(x.status));
 
   // ---------- estrutura da tela ----------
@@ -56,7 +62,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           el('a', { href: '#/aulas', classe: 'voltar', texto: '← Minhas aulas' }),
           el('h1', { texto: a.titulo || a.assunto }),
           el('p', { classe: 'meta' }, [
-            document.createTextNode(`${a.serie}º ano · ${a.assunto} · `),
+            document.createTextNode(`${rotuloAula(a)} · ${a.assunto} · `),
             el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) }),
             a.origem_id ? el('span', { classe: 'meta', texto: ' · versão de outra aula' }) : null,
           ]),
@@ -70,6 +76,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           ]),
         ]),
       ]),
+      el('p', { classe: 'aviso aviso-ia', role: 'note', texto: AVISO_IA }),
       progresso,
       abas,
       conteudo
@@ -100,8 +107,10 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   function desenharAbas() {
     substituir(abas, ...ABAS.map(([id, rotulo]) => {
-      const b = botao(rotulo, () => { t.aba = id; desenharAbas(); desenharAba(); }, `aba ${t.aba === id ? 'ativa' : ''}`);
+      const pronta = disponivel(id);
+      const b = botao(pronta ? rotulo : `${rotulo} (em breve)`, () => { t.aba = id; desenharAbas(); desenharAba(); }, `aba ${t.aba === id ? 'ativa' : ''} ${pronta ? '' : 'aba-em-preparo'}`);
       b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(t.aba === id));
       return b;
     }));
   }
@@ -152,6 +161,15 @@ export async function telaAula(alvo, aulaId, ctx) {
   function desenharAba() {
     const desenhar = { plano: abaPlano, slides: abaSlides, avaliacao: abaAvaliacao, gabarito: abaGabarito, interativa: abaInterativa, resultados: abaResultados }[t.aba];
     substituir(conteudo);
+    if (!disponivel(t.aba)) {
+      const rotulo = ABAS.find(([id]) => id === t.aba)[1];
+      conteudo.append(el('div', { classe: 'em-preparo' }, [
+        el('h2', { texto: `${rotulo}: em preparação` }),
+        el('p', { texto: `Em ${nomeMateria(materia(), etapa())}, esta parte chega nas próximas versões do Proff, com um validador próprio da matéria. Por enquanto, o plano de aula já está completo e pode ser impresso ou salvo em PDF.` }),
+        botao('Ver o plano de aula', () => { t.aba = 'plano'; desenharAbas(); desenharAba(); }, 'botao botao-primario'),
+      ]));
+      return;
+    }
     desenhar();
     renderizarMatematica(conteudo);
   }
@@ -160,7 +178,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   const lista = (itens, ordenada = false) => (itens?.length ? el(ordenada ? 'ol' : 'ul', {}, itens.map((x) => el('li', { texto: x }))) : null);
   const secaoDoc = (titulo, corpo) => (corpo ? [el('h3', { texto: titulo }), corpo] : []);
   const paragrafo = (x) => (x ? el('p', { texto: x }) : null);
-  const cabecalhoDoc = (titulo) => [el('h2', { texto: titulo }), el('p', { classe: 'meta', texto: `${t.aula.serie}º ano · ${t.aula.assunto}` })];
+  const cabecalhoDoc = (titulo) => [el('h2', { texto: titulo }), el('p', { classe: 'meta', texto: `${rotuloAula(t.aula)} · ${t.aula.assunto}` })];
 
   function barraAcoes(...itens) {
     return el('div', { classe: 'acoes' }, itens.filter(Boolean));
@@ -198,18 +216,25 @@ export async function telaAula(alvo, aulaId, ctx) {
     const habilidades = p.habilidades_bncc?.length
       ? el('ul', {}, p.habilidades_bncc.map((h) => el('li', {}, [el('strong', { texto: h.codigo }), document.createTextNode(` ${h.descricao}`)])))
       : null;
+    // fontes sugeridas na visão geral (História, Geografia, Filosofia, Sociologia)
+    const fontes = (estado().visao?.fontes || []).filter((f) => f?.descricao);
+    const listaFontes = fontes.length
+      ? el('ul', {}, fontes.map((f) => el('li', {}, [document.createTextNode(f.descricao), f.referencia ? el('em', { texto: ` (${f.referencia})` }) : null])))
+      : null;
+    const conferir = JSON.stringify(p).includes('[CONFERIR]');
     const etapas = p.etapas?.length
       ? el('table', { classe: 'tabela' }, [
           el('thead', {}, el('tr', {}, ['Etapa', 'Tempo', 'Como fazer'].map((x) => el('th', { texto: x })))),
           el('tbody', {}, p.etapas.map((e) => el('tr', {}, [el('td', { texto: e.nome }), el('td', { texto: e.duracao }), el('td', { texto: e.descricao })]))),
         ])
       : null;
-    conteudo.append(
+    anexar(conteudo,
       barraAcoes(
         botao('✏️ Editar plano', editarPlano),
         botao('Imprimir / PDF', () => imprimir('plano')),
         ativa('plano') ? null : botao('Gerar outro plano', () => gerar('plano', true)),
       ),
+      conferir ? el('p', { classe: 'aviso aviso-atencao', texto: 'Há trechos marcados com [CONFERIR]: a IA não teve certeza da informação. Confira antes de usar.' }) : null,
       el('div', { classe: 'documento', 'data-imprimir': 'plano' }, [
         ...cabecalhoDoc(p.titulo),
         el('p', { classe: 'meta', texto: `Duração: ${p.duracao || '—'} · Nível: ${rotuloNivel(t.aula.nivel)}` }),
@@ -219,6 +244,8 @@ export async function telaAula(alvo, aulaId, ctx) {
         ...secaoDoc('Conhecimentos prévios', lista(p.conhecimentos_previos)),
         ...secaoDoc('Recursos', lista(p.recursos)),
         ...secaoDoc('Desenvolvimento', etapas),
+        ...secaoDoc('Fontes sugeridas', listaFontes),
+        listaFontes ? el('p', { classe: 'dica', texto: 'Confira cada fonte (autor, título e data) antes de usar com a turma.' }) : null,
         ...secaoDoc('Avaliação', paragrafo(p.avaliacao)),
         ...secaoDoc('Tarefa de casa', paragrafo(p.tarefa_casa)),
         ...secaoDoc('Adaptações', paragrafo(p.adaptacoes)),
@@ -487,14 +514,14 @@ export async function telaAula(alvo, aulaId, ctx) {
   async function adicionarDoBanco() {
     let questoes;
     try {
-      questoes = (await get(`questoes?serie=${t.aula.serie}`)).questoes.filter((q) => q.aula_id !== t.aula.id);
+      questoes = (await get(`questoes?serie=${t.aula.serie}&materia=${materia()}`)).questoes.filter((q) => q.aula_id !== t.aula.id);
     } catch (erro) {
       return aviso(erro.message, 'erro');
     }
     if (!questoes.length) return aviso('Seu banco ainda não tem questões de outras aulas desta série.');
     const marcadas = new Set();
     const j = janela('Adicionar questões do banco', [
-      el('p', { classe: 'dica', texto: `Questões do ${t.aula.serie}º ano das suas outras avaliações.` }),
+      el('p', { classe: 'dica', texto: `Questões de ${rotuloAula(t.aula)} das suas outras avaliações.` }),
       el('div', { classe: 'lista-banco' }, questoes.map((q) => {
         const caixa = el('input', { type: 'checkbox' });
         caixa.addEventListener('change', () => (caixa.checked ? marcadas.add(q.id) : marcadas.delete(q.id)));
@@ -592,7 +619,7 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   async function baixarInterativa() {
     const url = URL.createObjectURL(new Blob([await htmlInterativa()], { type: 'text/html' }));
-    const link = el('a', { href: url, download: `Aula interativa - ${t.aula.assunto} - ${t.aula.serie}º ano.html`.replace(/[\\/:*?"<>|]/g, '') });
+    const link = el('a', { href: url, download: `Aula interativa - ${t.aula.assunto} - ${rotuloSerie(t.aula.serie)}.html`.replace(/[\\/:*?"<>|]/g, '') });
     document.body.append(link);
     link.click();
     link.remove();

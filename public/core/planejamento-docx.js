@@ -3,6 +3,8 @@
 // com HABILIDADES (BNCC) | OBJETIVOS DE APRENDIZAGEM | CONTEÚDOS, mais a sequência de aulas.
 // Função pura: recebe a biblioteca `docx` (no navegador, window.docx da CDN; nos testes, o pacote npm).
 
+import { rotuloSerie, nomeMateria, areaDaMateria, etapaDaSerie, etapaPorId, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
+
 export const COMPETENCIAS_GERAIS = {
   1: 'Conhecimento',
   2: 'Pensamento científico, crítico e criativo',
@@ -17,6 +19,7 @@ export const COMPETENCIAS_GERAIS = {
 };
 
 // resumo das 5 competências específicas de Matemática do Ensino Médio
+// (planejamentos salvos antes do texto oficial por área; os novos trazem competencias_especificas_texto)
 export const COMPETENCIAS_ESPECIFICAS = {
   1: 'Utilizar estratégias, conceitos e procedimentos matemáticos para interpretar situações em diversos contextos.',
   2: 'Propor ou participar de ações para investigar desafios do mundo contemporâneo e tomar decisões éticas e socialmente responsáveis.',
@@ -24,6 +27,25 @@ export const COMPETENCIAS_ESPECIFICAS = {
   4: 'Compreender e utilizar, com flexibilidade e precisão, diferentes registros de representação matemáticos.',
   5: 'Investigar e estabelecer conjecturas a respeito de diferentes conceitos e propriedades matemáticas.',
 };
+
+const NOMES_DAS_AREAS = {
+  MAT: 'Matemática e suas Tecnologias',
+  LGG: 'Linguagens e suas Tecnologias',
+  CNT: 'Ciências da Natureza e suas Tecnologias',
+  CHS: 'Ciências Humanas e Sociais Aplicadas',
+};
+
+/** Competências específicas do planejamento: { area, itens: [[número, texto]] } (vazio no Fundamental). */
+export function competenciasEspecificas(p = {}) {
+  const numeros = p.competencias_especificas || [];
+  if (p.competencias_especificas_texto) {
+    return {
+      area: NOMES_DAS_AREAS[p.area_competencias] || p.area_competencias || '',
+      itens: numeros.map((n) => [n, p.competencias_especificas_texto[n]]).filter(([, txt]) => txt),
+    };
+  }
+  return { area: NOMES_DAS_AREAS.MAT, itens: numeros.filter((n) => COMPETENCIAS_ESPECIFICAS[n]).map((n) => [n, COMPETENCIAS_ESPECIFICAS[n]]) };
+}
 
 const ordinal = (n) => `${n}º`;
 // LaTeX não existe no Word: tira os $ e troca os comandos mais comuns por texto
@@ -92,8 +114,8 @@ export function removerPastasDoZip(bytes) {
 }
 
 export function nomeArquivoPlanejamento(s) {
-  const base = `Planejamento ${s.bimestre ? `${s.bimestre}º bimestre ` : ''}${s.serie}º ano - ${s.titulo || 'Matemática'}`;
-  return `${base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .º-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 90)}.docx`;
+  const base = `Planejamento ${s.bimestre ? `${s.bimestre}º bimestre ` : ''}${rotuloSerie(s.serie)} - ${s.titulo || nomeMateria(s.materia || MATERIA_PADRAO)}`;
+  return `${base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .ºª-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 90)}.docx`;
 }
 
 /** Monta o Document do pacote docx. `sequencia` é a linha da tabela sequencias (com detalhes.planejamento). */
@@ -105,7 +127,10 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
 
   const p = sequencia.detalhes?.planejamento || {};
   const cab = sequencia.detalhes?.cabecalho || {};
-  const serie = `${ordinal(sequencia.serie)} ano do Ensino Médio`;
+  const etapa = sequencia.etapa || etapaDaSerie(sequencia.serie);
+  const materia = sequencia.materia || MATERIA_PADRAO;
+  const componente = nomeMateria(materia, etapa);
+  const serie = rotuloSerie(sequencia.serie, { longo: true });
   const bimestre = sequencia.bimestre ? `${ordinal(sequencia.bimestre)} BIMESTRE` : 'BIMESTRE';
   const itens = sequencia.itens || [];
 
@@ -145,19 +170,21 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
   const linhaLarga = (r, filhos) => new TableRow({ children: [rotulo(r), celula(filhos, L2 + L3 + L4, { span: 3 })] });
 
   const competenciasGerais = (p.competencias_gerais || []).filter((n) => COMPETENCIAS_GERAIS[n]);
-  const competenciasEspecificas = (p.competencias_especificas || []).filter((n) => COMPETENCIAS_ESPECIFICAS[n]);
+  const especificas = competenciasEspecificas(p).itens;
 
   const ficha = new Table({
     width: { size: LARGURA, type: WidthType.DXA },
     columnWidths: [L1, L2, L3, L4],
     rows: [
-      new TableRow({ children: [rotulo('Área do conhecimento'), celula(par(run('Matemática e suas Tecnologias', { bold: true })), L2), rotulo('Ano/Série', L3), celula(par(run(serie, { bold: true })), L4)] }),
-      new TableRow({ children: [rotulo('Componente curricular'), celula('Matemática', L2), rotulo('Bimestre', L3), celula(sequencia.bimestre ? ordinal(sequencia.bimestre) : '—', L4)] }),
+      new TableRow({ children: [rotulo('Área do conhecimento'), celula(par(run(areaDaMateria(materia, etapa), { bold: true })), L2), rotulo('Ano/Série', L3), celula(par(run(serie, { bold: true })), L4)] }),
+      new TableRow({ children: [rotulo('Componente curricular'), celula(componente, L2), rotulo('Bimestre', L3), celula(sequencia.bimestre ? ordinal(sequencia.bimestre) : '—', L4)] }),
       new TableRow({ children: [rotulo('Professor(a)'), celula(cab.professor || '', L2), rotulo('Turma', L3), celula(cab.turma || '', L4)] }),
       linhaLarga('Carga horária', `${itens.length || sequencia.quantidade} aulas no bimestre`),
       linhaLarga('Ementa', p.ementa || sequencia.conteudos),
       linhaLarga('Competências gerais', vazioSeNada(competenciasGerais.map((n) => par(run(`${n}. ${COMPETENCIAS_GERAIS[n]}`))))),
-      linhaLarga('Competências específicas', vazioSeNada(competenciasEspecificas.map((n) => par([run(`${n}. `, { bold: true }), run(COMPETENCIAS_ESPECIFICAS[n])])))),
+      ...(especificas.length || etapa === 'medio'
+        ? [linhaLarga('Competências específicas', vazioSeNada(especificas.map(([n, txt]) => par([run(`${n}. `, { bold: true }), run(txt)]))))]
+        : []),
       linhaLarga('Critérios de avaliação', [
         ...vazioSeNada((p.avaliacao || []).map((a) => marcado(a))),
         ...(p.recuperacao ? [par(run(`Recuperação: ${p.recuperacao}`), { spacing: { before: 80, after: 0 } })] : []),
@@ -181,7 +208,7 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
     width: { size: LARGURA, type: WidthType.DXA },
     columnWidths: [C1, C2, C3],
     rows: [
-      new TableRow({ tableHeader: true, children: [titulo('MATEMÁTICA', C1, CINZA_ESCURO), titulo(professor, C2, CINZA_ESCURO), titulo(`${ordinal(sequencia.serie)} ANO MÉDIO`, C3, CINZA_ESCURO)] }),
+      new TableRow({ tableHeader: true, children: [titulo(componente.toUpperCase(), C1, CINZA_ESCURO), titulo(professor, C2, CINZA_ESCURO), titulo(`${rotuloSerie(sequencia.serie).toUpperCase()} ${etapa === 'medio' ? 'MÉDIO' : 'FUNDAMENTAL'}`, C3, CINZA_ESCURO)] }),
       new TableRow({ tableHeader: true, children: [titulo(bimestre, LARGURA, LARANJA, { span: 3, tamanho: 26 })] }),
       new TableRow({ tableHeader: true, children: [titulo('HABILIDADES (BNCC)', C1, CINZA), titulo('OBJETIVOS DE APRENDIZAGEM', C2, CINZA), titulo('CONTEÚDOS', C3, CINZA)] }),
       new TableRow({ children: [celula(vazioSeNada(habilidades), C1), celula(vazioSeNada(objetivos), C2), celula(vazioSeNada(conteudos), C3)] }),
@@ -210,13 +237,13 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
 
   const cabecalhoDoc = [
     ...(cab.escola ? [par(run(cab.escola.toUpperCase(), { bold: true, size: 24 }), { alignment: AlignmentType.CENTER })] : []),
-    par(run(`PLANEJAMENTO DO ${bimestre} · MATEMÁTICA · ${ordinal(sequencia.serie).toUpperCase()} ANO`, { bold: true, size: 28 }), { alignment: AlignmentType.CENTER, spacing: { before: 120, after: 40 } }),
-    par(run('Alinhado à BNCC (Ensino Médio)', { size: 20 }), { alignment: AlignmentType.CENTER, spacing: { before: 0, after: 200 } }),
+    par(run(`PLANEJAMENTO DO ${bimestre} · ${componente.toUpperCase()} · ${rotuloSerie(sequencia.serie).toUpperCase()}`, { bold: true, size: 28 }), { alignment: AlignmentType.CENTER, spacing: { before: 120, after: 40 } }),
+    par(run(`Alinhado à BNCC (${etapaPorId(etapa)?.nome || 'Ensino Médio'})`, { size: 20 }), { alignment: AlignmentType.CENTER, spacing: { before: 0, after: 200 } }),
   ];
 
   return new Document({
     creator: cab.professor || 'Proff',
-    title: `Planejamento ${sequencia.bimestre ? `${sequencia.bimestre}º bimestre` : 'bimestral'} - ${sequencia.titulo || 'Matemática'}`,
+    title: `Planejamento ${sequencia.bimestre ? `${sequencia.bimestre}º bimestre` : 'bimestral'} - ${sequencia.titulo || componente}`,
     styles: { default: { document: { run: { font: FONTE, size: 20 } } } },
     numbering: {
       config: [
@@ -233,7 +260,7 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
         tabelaBimestre,
         par(run(''), { spacing: { before: 0, after: 200 } }),
         tabelaAulas,
-        par(run('Gerado pelo Proff. As descrições das habilidades são resumos; consulte o texto oficial em basenacionalcomum.mec.gov.br. Revise antes de entregar.', { size: 16, italics: true }), { spacing: { before: 200, after: 0 } }),
+        par(run('Habilidades e competências conforme a BNCC (basenacionalcomum.mec.gov.br). Conteúdo gerado por IA no Proff: revise antes de entregar.', { size: 16, italics: true }), { spacing: { before: 200, after: 0 } }),
       ],
     }],
   });

@@ -2,6 +2,8 @@
 // A IA escreve o conteúdo de cada parte; a ordem, os divisores de seção e as
 // correções são feitos aqui, por código, sempre do mesmo jeito.
 
+import { rotuloSerie, nomeMateria, etapaDaSerie, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
+
 export const SECOES = [
   {
     id: 'introducao',
@@ -151,7 +153,8 @@ export function montarApresentacao(plano, secoes, entrada) {
   const capa = {
     tipo: 'capa',
     titulo: plano?.titulo || entrada.assunto,
-    subtitulo: `${entrada.serie}º ano do Ensino Médio`,
+    rotulo: nomeMateria(entrada.materia || MATERIA_PADRAO, etapaDaSerie(entrada.serie)),
+    subtitulo: rotuloSerie(entrada.serie, { longo: true }),
     notas: (plano?.objetivos || []).length ? `Objetivos: ${plano.objetivos.join('; ')}` : '',
   };
   const meio = SECOES.flatMap((s) => secoes[s.id] || []);

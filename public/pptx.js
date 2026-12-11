@@ -6,6 +6,10 @@
 
 import { latexParaTexto, segmentar, soMatematica, formulaParaImagem } from './pptx-matematica.js?v=__VERSAO__';
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
+import { rotuloSerie, nomeMateria, etapaDaSerie, MATERIA_PADRAO } from './core/catalogo.js?v=__VERSAO__';
+
+/** "História · 7º ano" (aulas antigas: Matemática). */
+const rotuloDaAula = (entrada) => `${nomeMateria(entrada.materia || MATERIA_PADRAO, etapaDaSerie(entrada.serie))} · ${rotuloSerie(entrada.serie)}`;
 
 export { latexParaTexto };
 
@@ -71,7 +75,7 @@ function moldura(pptx, slide, { indice, total, entrada, fundo = C.branco }) {
   slide.background = { color: fundo };
   slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.14, h: H, fill: { color: C.azul }, line: { color: C.azul } });
   slide.addShape(pptx.ShapeType.line, { x: M, y: H - 0.62, w: LARGURA, h: 0, line: { color: C.borda, width: 0.75 } });
-  slide.addText(encurtar(`Matemática · ${entrada.serie}º ano · ${entrada.assunto}`, 80), {
+  slide.addText(encurtar(`${rotuloDaAula(entrada)} · ${entrada.assunto}`, 80), {
     x: M, y: H - 0.55, w: 9, h: 0.35, fontFace: F.texto, fontSize: 10, color: C.suave, margin: 0,
   });
   slide.addText(`${indice} / ${total}`, {
@@ -352,7 +356,7 @@ export async function exportarPptx(deck, entrada) {
   const pptx = new window.PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE';
   pptx.title = deck.titulo;
-  pptx.subject = `Matemática · ${entrada.serie}º ano · ${entrada.assunto}`;
+  pptx.subject = `${rotuloDaAula(entrada)} · ${entrada.assunto}`;
   pptx.company = 'Proff';
   pptx.theme = { headFontFace: F.titulo, bodyFontFace: F.texto };
 
@@ -385,6 +389,6 @@ export async function exportarPptx(deck, entrada) {
     }
   }
 
-  const nome = `Proff - ${entrada.assunto} - ${entrada.serie}º ano`.replace(/[\\/:*?"<>|]/g, '');
+  const nome = `Proff - ${entrada.assunto} - ${rotuloSerie(entrada.serie)}`.replace(/[\\/:*?"<>|]/g, '');
   await pptx.writeFile({ fileName: `${nome}.pptx` });
 }

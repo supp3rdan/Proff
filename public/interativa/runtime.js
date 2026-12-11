@@ -104,7 +104,7 @@
     const palavras = JSON.stringify(DADOS.secoes).split(/\s+/).length;
     const minutos = Math.max(5, Math.round(palavras / 180));
     return el('header', { classe: 'capa' }, el('div', { classe: 'capa-conteudo' }, [
-      el('span', { classe: 'selo', texto: 'Aula de Matemática · ' + DADOS.meta.serie }),
+      el('span', { classe: 'selo', texto: 'Aula de ' + (DADOS.meta.materia || 'Matemática') + ' · ' + DADOS.meta.serie }),
       el('h1', { texto: DADOS.meta.titulo }),
       DADOS.resumo ? el('p', { classe: 'resumo', texto: DADOS.resumo }) : null,
       el('div', { classe: 'chips' }, [

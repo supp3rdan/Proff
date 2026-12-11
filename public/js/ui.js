@@ -3,6 +3,7 @@
 
 export { el, anexar, renderizarMatematica } from '../slides-render.js?v=__VERSAO__';
 import { el, anexar } from '../slides-render.js?v=__VERSAO__';
+import { ETAPAS, MATERIAS, rotuloSerie, materiasDaEtapa, nomeMateria, etapaDaSerie } from '../core/catalogo.js?v=__VERSAO__';
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
 export const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
@@ -80,6 +81,31 @@ export function seletor(opcoes, valor) {
   for (const [v, t] of opcoes) s.append(el('option', { value: v, texto: t, selected: String(v) === String(valor ?? '') ? 'selected' : null }));
   return s;
 }
+
+/** Seletor com grupos: [{ rotulo, opcoes: [[valor, texto]] }]. `vazio` = [valor, texto] no topo. */
+export function seletorAgrupado(grupos, valor, { vazio } = {}) {
+  const s = el('select');
+  const opcao = ([v, t]) => el('option', { value: v, texto: t, selected: String(v) === String(valor ?? '') ? 'selected' : null });
+  if (vazio) s.append(opcao(vazio));
+  for (const g of grupos) s.append(el('optgroup', { label: g.rotulo }, g.opcoes.map(opcao)));
+  return s;
+}
+
+/** Séries agrupadas por etapa (6º ao 9º ano; 1ª a 3ª série). */
+export const gruposDeSeries = (etapas = ETAPAS) => etapas.map((e) => ({ rotulo: e.nome, opcoes: e.series.map((n) => [String(n), rotuloSerie(n)]) }));
+export const seletorSerie = (valor, opcoes = {}) => seletorAgrupado(gruposDeSeries(), valor, opcoes);
+
+/** Matérias de uma etapa (ou todas, agrupadas por etapa, quando não há etapa). */
+export function opcoesDeMaterias(etapa) {
+  return materiasDaEtapa(etapa).map((m) => [m.id, nomeMateria(m.id, etapa)]);
+}
+export function seletorMateria(etapa, valor, { vazio } = {}) {
+  if (etapa) return seletor([...(vazio ? [vazio] : []), ...opcoesDeMaterias(etapa)], valor);
+  return seletor([...(vazio ? [vazio] : []), ...MATERIAS.map((m) => [m.id, nomeMateria(m.id)])], valor);
+}
+
+/** "7º ano · História" (aulas antigas, sem matéria, eram de Matemática). */
+export const rotuloAula = (a) => `${rotuloSerie(a.serie)} · ${nomeMateria(a.materia || 'matematica', a.etapa || etapaDaSerie(a.serie))}`;
 
 export const NIVEIS = [['regular', 'Regular'], ['reforco', 'Reforço'], ['avancado', 'Avançado'], ['inclusao', 'Inclusão (DUA)']];
 export const rotuloNivel = (n) => (NIVEIS.find(([v]) => v === n) || NIVEIS[0])[1];

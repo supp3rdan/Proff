@@ -4,6 +4,7 @@
 
 import { compilarExpressao } from './expressao.js?v=__VERSAO__';
 import { SECOES } from './estrutura.js?v=__VERSAO__';
+import { rotuloSerie, nomeMateria, etapaDaSerie, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
 
 const IDS_SECOES = SECOES.map((s) => s.id);
 
@@ -181,7 +182,8 @@ export function dadosDaPagina({ entrada, plano, visao, deck, interativa }) {
     meta: {
       titulo: plano?.titulo || entrada.assunto,
       assunto: entrada.assunto,
-      serie: `${entrada.serie}º ano do Ensino Médio`,
+      serie: rotuloSerie(entrada.serie, { longo: true }),
+      materia: nomeMateria(entrada.materia || MATERIA_PADRAO, etapaDaSerie(entrada.serie)),
       duracao: plano?.duracao || '',
       gerado_em: new Date().toISOString().slice(0, 10),
     },

@@ -5,32 +5,37 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, substituir, botao, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
-  renderizarMatematica, carregando, mostrarErro, janela,
+  renderizarMatematica, carregando, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
-  montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, COMPETENCIAS_ESPECIFICAS,
+  montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
-import { ASSUNTOS } from '../../assuntos.js?v=__VERSAO__';
+import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
+import {
+  ETAPAS, etapaPorId, etapaDaSerie, rotuloSerie, nomeMateria, materiaNaEtapa, parteDisponivel, partesEmPreparo, MATERIA_PADRAO,
+} from '../../core/catalogo.js?v=__VERSAO__';
 
-const SERIES = [['1', '1º ano'], ['2', '2º ano'], ['3', '3º ano']];
+const ROTULO_PARTE = { plano: 'Plano', slides: 'Slides', prova: 'Avaliação', interativa: 'Interativa' };
 const BIMESTRES = [['', '—'], ['1', '1º bimestre'], ['2', '2º bimestre'], ['3', '3º bimestre'], ['4', '4º bimestre']];
 
 const vazio = (texto) => el('p', { classe: 'vazio', texto });
 
-function chips(tem) {
-  const itens = [['plano', 'Plano'], ['slides', 'Slides'], ['prova', 'Avaliação'], ['interativa', 'Interativa']];
-  return el('div', { classe: 'chips-status' }, itens.map(([k, r]) => el('span', { classe: `chip-status ${tem?.[k] ? 'feito' : ''}`, texto: `${tem?.[k] ? '✓' : '○'} ${r}` })));
+/** Partes da aula: feitas, a fazer e (nas matérias novas) em preparação. */
+function chips(tem, materia) {
+  return el('div', { classe: 'chips-status' }, Object.entries(ROTULO_PARTE).map(([k, r]) => (parteDisponivel(materia, k)
+    ? el('span', { classe: `chip-status ${tem?.[k] ? 'feito' : ''}`, texto: `${tem?.[k] ? '✓' : '○'} ${r}` })
+    : el('span', { classe: 'chip-status em-preparo', texto: `${r}: em breve` }))));
 }
 
 function cartaoAula(a, extra = []) {
   return el('a', { classe: 'cartao cartao-aula', href: `#/aula/${a.id}` }, [
     el('div', { classe: 'cartao-aula-topo' }, [
-      el('span', { classe: 'meta', texto: `${a.serie}º ano${a.bimestre ? ` · ${a.bimestre}º bim.` : ''}` }),
+      el('span', { classe: 'meta', texto: `${rotuloAula(a)}${a.bimestre ? ` · ${a.bimestre}º bim.` : ''}` }),
       el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) }),
     ]),
     el('h2', { texto: a.titulo || a.assunto }),
     a.titulo && a.titulo !== a.assunto ? el('p', { classe: 'meta', texto: a.assunto }) : null,
-    chips(a.tem),
+    chips(a.tem, a.materia),
     el('p', { classe: 'meta', texto: `Atualizada em ${dataCurta(a.atualizado_em)}${a.publica ? ' · 🔗 link ativo' : ''}${a.comunidade ? ' · 🌎 comunidade' : ''}` }),
     ...extra,
   ]);
@@ -39,6 +44,72 @@ function cartaoAula(a, extra = []) {
 // ---------------------------------------------------------------------------
 // Nova aula
 // ---------------------------------------------------------------------------
+const bnccEmCache = new Map();
+/** Habilidades oficiais da BNCC da matéria na série (a API filtra; guardadas por sessão). */
+async function habilidadesBncc(materia, serie) {
+  const chave = `${materia}:${serie}`;
+  if (!bnccEmCache.has(chave)) bnccEmCache.set(chave, get(`bncc?materia=${encodeURIComponent(materia)}&serie=${encodeURIComponent(serie)}`).catch((erro) => { bnccEmCache.delete(chave); throw erro; }));
+  return bnccEmCache.get(chave);
+}
+
+/**
+ * Escolha de até 3 habilidades da BNCC: filtro por texto, caixas de seleção e resumo do que foi marcado.
+ * Devolve { elemento, carregar(materia, serie), valores() }.
+ */
+function escolhaDeHabilidades(iniciais = []) {
+  const MAXIMO = 3;
+  const marcadas = new Set(iniciais);
+  const filtro = el('input', { type: 'search', placeholder: 'Filtrar por código ou palavra (ex.: navegações)', autocomplete: 'off' });
+  const lista = el('div', { classe: 'lista-habilidades', role: 'group', 'aria-label': 'Habilidades da BNCC' });
+  const resumo = el('p', { classe: 'dica', 'aria-live': 'polite' });
+  const fonte = el('small', { classe: 'dica' });
+  let habilidades = [];
+
+  function atualizarResumo() {
+    resumo.textContent = marcadas.size
+      ? `Escolhidas (${marcadas.size} de ${MAXIMO}): ${[...marcadas].join(', ')}`
+      : `Opcional: escolha até ${MAXIMO}. Sem escolha, o Proff sugere as habilidades da lista oficial que combinam com o assunto.`;
+    for (const caixa of lista.querySelectorAll('input[type=checkbox]')) caixa.disabled = !caixa.checked && marcadas.size >= MAXIMO;
+  }
+  function desenhar() {
+    const termo = filtro.value.trim().toLowerCase();
+    const visiveis = habilidades.filter((h) => !termo || `${h.codigo} ${h.texto}`.toLowerCase().includes(termo));
+    if (!habilidades.length) return substituir(lista, el('p', { classe: 'vazio', texto: 'Nenhuma habilidade da BNCC para esta matéria nesta série.' }));
+    if (!visiveis.length) return substituir(lista, el('p', { classe: 'vazio', texto: 'Nenhuma habilidade com esse filtro.' }));
+    substituir(lista, ...visiveis.map((h) => {
+      const caixa = el('input', { type: 'checkbox', value: h.codigo, checked: marcadas.has(h.codigo) ? 'checked' : null });
+      caixa.addEventListener('change', () => {
+        if (caixa.checked) marcadas.add(h.codigo); else marcadas.delete(h.codigo);
+        atualizarResumo();
+      });
+      return el('label', { classe: 'habilidade-opcao', title: h.texto }, [caixa, el('span', {}, [el('strong', { texto: h.codigo }), ` ${h.texto}`])]);
+    }));
+    atualizarResumo();
+  }
+  filtro.addEventListener('input', desenhar);
+
+  async function carregar(materia, serie) {
+    substituir(lista, carregando('Carregando habilidades da BNCC…'));
+    try {
+      const r = await habilidadesBncc(materia, serie);
+      habilidades = r.habilidades;
+      const validos = new Set(habilidades.map((h) => h.codigo));
+      for (const c of [...marcadas]) if (!validos.has(c)) marcadas.delete(c);
+      fonte.textContent = `Texto oficial: ${r.fonte.documento}, ${r.fonte.orgao}.`;
+      desenhar();
+    } catch (erro) {
+      mostrarErro(lista, erro);
+    }
+  }
+
+  const elemento = el('fieldset', { classe: 'campo campo-inteiro grupo-habilidades' }, [
+    el('legend', { texto: 'Habilidades da BNCC (até 3)' }),
+    el('label', { classe: 'campo' }, [el('span', { texto: 'Filtrar habilidades' }), filtro]),
+    lista, resumo, fonte,
+  ]);
+  return { elemento, carregar, valores: () => [...marcadas] };
+}
+
 export async function telaNovaAula(alvo, ctx, preenchido = {}) {
   substituir(alvo, carregando());
   let turmas = [];
@@ -47,31 +118,68 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
   } catch (erro) {
     return mostrarErro(alvo, erro);
   }
-  const serie = seletor(SERIES, preenchido.serie || '1');
-  const assunto = el('input', { list: 'lista-assuntos', required: true, maxlength: 150, autocomplete: 'off', placeholder: 'Escolha da lista ou digite, ex.: Função afim', value: preenchido.assunto || '' });
+  const serieInicial = String(preenchido.serie || '');
+  const etapaInicial = preenchido.etapa || etapaDaSerie(serieInicial) || 'medio';
+  const turma = seletor([['', 'Sem turma'], ...turmas.map((t) => [t.id, `${t.nome} (${rotuloSerie(t.serie)})`])], preenchido.turma_id || '');
+  const etapa = seletor(ETAPAS.map((e) => [e.id, `${e.curto} (${rotuloSerie(e.series[0])} a ${rotuloSerie(e.series.at(-1))})`]), etapaInicial);
+  const serie = el('select');
+  const materia = el('select');
+  const habilidades = escolhaDeHabilidades(preenchido.habilidades || []);
+  const assunto = el('input', { list: 'lista-assuntos', required: true, maxlength: 150, autocomplete: 'off', placeholder: 'Escolha da lista ou digite', value: preenchido.assunto || '' });
   const listaAssuntos = el('datalist', { id: 'lista-assuntos' });
-  const preencher = () => substituir(listaAssuntos, ...ASSUNTOS[serie.value].map((a) => el('option', { value: a })));
-  serie.addEventListener('change', preencher);
-  preencher();
-  const nivel = seletor(NIVEIS, preenchido.nivel || 'regular');
-  const turma = seletor([['', 'Sem turma'], ...turmas.map((t) => [t.id, `${t.nome} (${t.serie}º ano)`])], preenchido.turma_id || '');
+  const emPreparo = el('p', { classe: 'aviso aviso-info campo-inteiro', role: 'status' });
+
+  function preencherSeries(valor) {
+    const e = etapaPorId(etapa.value);
+    substituir(serie, ...e.series.map((n) => el('option', { value: String(n), texto: rotuloSerie(n), selected: String(n) === String(valor) ? 'selected' : null })));
+  }
+  function preencherMaterias(valor) {
+    const atual = materiaNaEtapa(valor, etapa.value) ? valor : MATERIA_PADRAO;
+    substituir(materia, ...opcoesDeMaterias(etapa.value).map(([v, txt]) => el('option', { value: v, texto: txt, selected: v === atual ? 'selected' : null })));
+  }
+  function aoMudarMateriaOuSerie() {
+    substituir(listaAssuntos, ...assuntosSugeridos(materia.value, serie.value).map((a) => el('option', { value: a })));
+    assunto.placeholder = `Escolha da lista ou digite, ex.: ${assuntosSugeridos(materia.value, serie.value)[0] || 'o tema da aula'}`;
+    const faltam = partesEmPreparo(materia.value);
+    emPreparo.hidden = !faltam.length;
+    emPreparo.textContent = faltam.length
+      ? `Em ${nomeMateria(materia.value, etapa.value)}, o Proff já gera o plano de aula completo. ${faltam.map((x) => ROTULO_PARTE[x]).join(', ')}: em preparação.`
+      : '';
+    habilidades.carregar(materia.value, serie.value);
+  }
+  preencherSeries(serieInicial);
+  preencherMaterias(preenchido.materia || MATERIA_PADRAO);
+  etapa.addEventListener('change', () => { preencherSeries(''); preencherMaterias(materia.value); aoMudarMateriaOuSerie(); });
+  serie.addEventListener('change', aoMudarMateriaOuSerie);
+  materia.addEventListener('change', aoMudarMateriaOuSerie);
   turma.addEventListener('change', () => {
     const t = turmas.find((x) => x.id === turma.value);
-    if (t) { serie.value = String(t.serie); preencher(); }
+    if (!t) return;
+    etapa.value = t.etapa || etapaDaSerie(t.serie);
+    preencherSeries(t.serie);
+    preencherMaterias(t.materias?.length ? t.materias[0] : materia.value);
+    aoMudarMateriaOuSerie();
   });
+  aoMudarMateriaOuSerie();
+
+  const nivel = seletor(NIVEIS, preenchido.nivel || 'regular');
   const bimestre = seletor(BIMESTRES, preenchido.bimestre || '');
-  const observacoes = el('textarea', { rows: 3, maxlength: 1500, placeholder: 'Ex.: 1 aula de 50 min, exemplos com futebol, prova com 10 questões, turma com dificuldade em frações...' });
+  const observacoes = el('textarea', { rows: 3, maxlength: 1500, placeholder: 'Ex.: 1 aula de 50 min, exemplos do bairro, prova com 10 questões, turma com dificuldade de leitura...' });
   observacoes.value = preenchido.observacoes || '';
   const enviar = el('button', { type: 'submit', classe: 'botao botao-primario', texto: 'Gerar plano de aula' });
 
   const form = el('form', { classe: 'cartao formulario' }, [
     el('h2', { classe: 'campo-inteiro', texto: preenchido.sequencia_id ? `Aula ${preenchido.ordem} da sequência do bimestre` : 'Nova aula' }),
+    campo('Turma (opcional)', turma, 'Preenche etapa, série e matéria.'),
+    campo('Etapa', etapa),
     campo('Série', serie),
+    campo('Matéria', materia),
+    habilidades.elemento,
     el('div', { classe: 'campo-largo' }, [campo('Assunto', assunto), listaAssuntos]),
     campo('Nível da turma', nivel, 'Reforço, avançado ou inclusão adaptam a linguagem e as atividades.'),
-    campo('Turma', turma),
     campo('Bimestre', bimestre),
     el('div', { classe: 'campo-inteiro' }, campo('Como você gostaria da aula? (opcional)', observacoes)),
+    emPreparo,
     el('div', { classe: 'campo-inteiro' }, enviar),
   ]);
   form.addEventListener('submit', async (e) => {
@@ -80,7 +188,8 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
     enviar.textContent = 'Criando…';
     try {
       const { aula } = await post('aulas', {
-        serie: serie.value, assunto: assunto.value, nivel: nivel.value, turma_id: turma.value || null, bimestre: bimestre.value || null,
+        etapa: etapa.value, serie: serie.value, materia: materia.value, habilidades: habilidades.valores(),
+        assunto: assunto.value, nivel: nivel.value, turma_id: turma.value || null, bimestre: bimestre.value || null,
         observacoes: observacoes.value, sequencia_id: preenchido.sequencia_id || null, ordem: preenchido.ordem || null,
       });
       ctx.navegar(`#/aula/${aula.id}`);
@@ -105,6 +214,7 @@ export async function telaAulas(alvo) {
     return mostrarErro(alvo, erro);
   }
   const turma = seletor([['', 'Todas as turmas'], ...turmas.map((t) => [t.id, t.nome])], '');
+  const materia = seletorMateria(null, '', { vazio: ['', 'Todas as matérias'] });
   const bimestre = seletor([['', 'Todos os bimestres'], ...BIMESTRES.slice(1)], '');
   const busca = el('input', { type: 'search', placeholder: 'Buscar por assunto ou título' });
   const lista = el('div', { classe: 'grade-cartoes' });
@@ -113,6 +223,7 @@ export async function telaAulas(alvo) {
     substituir(lista, carregando());
     const q = new URLSearchParams();
     if (turma.value) q.set('turma', turma.value);
+    if (materia.value) q.set('materia', materia.value);
     if (bimestre.value) q.set('bimestre', bimestre.value);
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
@@ -126,11 +237,12 @@ export async function telaAulas(alvo) {
   let espera;
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 300); });
   turma.addEventListener('change', carregar);
+  materia.addEventListener('change', carregar);
   bimestre.addEventListener('change', carregar);
 
   substituir(alvo,
     el('div', { classe: 'titulo-tela' }, [el('h1', { texto: 'Minhas aulas' }), el('a', { classe: 'botao botao-primario', href: '#/nova', texto: '+ Nova aula' })]),
-    el('div', { classe: 'filtros' }, [campo('Turma', turma), campo('Bimestre', bimestre), campo('Buscar', busca)]),
+    el('div', { classe: 'filtros' }, [campo('Turma', turma), campo('Matéria', materia), campo('Bimestre', bimestre), campo('Buscar', busca)]),
     lista
   );
   carregar();
@@ -141,9 +253,18 @@ export async function telaAulas(alvo) {
 // ---------------------------------------------------------------------------
 export async function telaTurmas(alvo) {
   substituir(alvo, carregando());
-  const nome = el('input', { maxlength: 80, required: true, placeholder: 'Ex.: 1º A — manhã' });
-  const serie = seletor(SERIES, '1');
+  const nome = el('input', { maxlength: 80, required: true, placeholder: 'Ex.: 7º B — manhã' });
+  const serie = seletorSerie('1');
   const ano = el('input', { type: 'number', min: 2000, max: 2100, value: new Date().getFullYear() });
+  const materias = el('div', { classe: 'opcoes-materias' });
+  const desenharMaterias = () => {
+    const marcadas = new Set([...materias.querySelectorAll('input:checked')].map((c) => c.value));
+    substituir(materias, ...opcoesDeMaterias(etapaDaSerie(serie.value)).map(([v, txt]) => el('label', { classe: 'opcao-materia' }, [
+      el('input', { type: 'checkbox', value: v, checked: marcadas.has(v) ? 'checked' : null }), ` ${txt}`,
+    ])));
+  };
+  serie.addEventListener('change', desenharMaterias);
+  desenharMaterias();
   const lista = el('div', { classe: 'grade-cartoes' });
 
   async function carregar() {
@@ -152,7 +273,8 @@ export async function telaTurmas(alvo) {
       if (!turmas.length) return substituir(lista, vazio('Nenhuma turma ainda. Cadastre acima para organizar as aulas e ver o desempenho dos alunos.'));
       substituir(lista, ...turmas.map((t) => el('div', { classe: 'cartao' }, [
         el('h3', { texto: t.nome }),
-        el('p', { classe: 'meta', texto: `${t.serie}º ano · ${t.ano_letivo} · ${t.aulas} aula${t.aulas === 1 ? '' : 's'}` }),
+        el('p', { classe: 'meta', texto: `${rotuloSerie(t.serie)} · ${t.ano_letivo} · ${t.aulas} aula${t.aulas === 1 ? '' : 's'}` }),
+        t.materias?.length ? el('p', { classe: 'meta', texto: t.materias.map((m) => nomeMateria(m, t.etapa)).join(', ') }) : null,
         el('div', { classe: 'acoes acoes-esquerda' }, [
           el('a', { classe: 'botao botao-primario', href: `#/turma/${t.id}`, texto: 'Ver desempenho' }),
           botao('Excluir', async () => {
@@ -168,12 +290,16 @@ export async function telaTurmas(alvo) {
 
   const form = el('form', { classe: 'cartao formulario formulario-linha' }, [
     campo('Nome da turma', nome), campo('Série', serie), campo('Ano letivo', ano),
+    el('fieldset', { classe: 'campo campo-inteiro' }, [el('legend', { texto: 'Matérias que você dá nesta turma (opcional)' }), materias]),
     el('button', { type: 'submit', classe: 'botao botao-primario', texto: 'Cadastrar turma' }),
   ]);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await post('turmas', { nome: nome.value, serie: serie.value, ano_letivo: ano.value });
+      await post('turmas', {
+        nome: nome.value, etapa: etapaDaSerie(serie.value), serie: serie.value, ano_letivo: ano.value,
+        materias: [...materias.querySelectorAll('input:checked')].map((c) => c.value),
+      });
       nome.value = '';
       aviso('Turma cadastrada.');
       carregar();
@@ -195,7 +321,7 @@ export async function telaPainelTurma(alvo, turmaId) {
     substituir(alvo,
       el('a', { href: '#/turmas', classe: 'voltar', texto: '← Turmas' }),
       el('h1', { texto: turma.nome }),
-      el('p', { classe: 'meta', texto: `${turma.serie}º ano · ${turma.ano_letivo}` }),
+      el('p', { classe: 'meta', texto: `${rotuloSerie(turma.serie)} · ${turma.ano_letivo}${turma.materias?.length ? ` · ${turma.materias.map((m) => nomeMateria(m, turma.etapa)).join(', ')}` : ''}` }),
       el('div', { classe: 'numeros' }, [
         el('div', { classe: 'numero' }, [el('strong', { texto: String(aulas.length) }), el('span', { texto: 'aulas' })]),
         el('div', { classe: 'numero' }, [el('strong', { texto: String(comEnvios.reduce((s, a) => s + a.resumo.envios, 0)) }), el('span', { texto: 'envios dos alunos' })]),
@@ -233,12 +359,25 @@ export async function telaBimestre(alvo) {
   } catch (erro) {
     return mostrarErro(alvo, erro);
   }
-  const serie = seletor(SERIES, '1');
+  const serie = seletorSerie('1');
+  const materia = el('select');
+  const preencherMaterias = (valor) => {
+    const etapa = etapaDaSerie(serie.value);
+    const atual = materiaNaEtapa(valor, etapa) ? valor : MATERIA_PADRAO;
+    substituir(materia, ...opcoesDeMaterias(etapa).map(([v, txt]) => el('option', { value: v, texto: txt, selected: v === atual ? 'selected' : null })));
+  };
+  preencherMaterias(MATERIA_PADRAO);
+  serie.addEventListener('change', () => preencherMaterias(materia.value));
   const turma = seletor([['', 'Sem turma'], ...turmas.map((t) => [t.id, t.nome])], '');
-  turma.addEventListener('change', () => { const t = turmas.find((x) => x.id === turma.value); if (t) serie.value = String(t.serie); });
+  turma.addEventListener('change', () => {
+    const t = turmas.find((x) => x.id === turma.value);
+    if (!t) return;
+    serie.value = String(t.serie);
+    preencherMaterias(t.materias?.[0] || materia.value);
+  });
   const bimestre = seletor(BIMESTRES, '1');
   const quantidade = el('input', { type: 'number', min: 2, max: 20, value: 8 });
-  const conteudos = el('textarea', { rows: 3, maxlength: 2000, required: true, placeholder: 'Ex.: Funções: conceito, função afim, função quadrática' });
+  const conteudos = el('textarea', { rows: 3, maxlength: 2000, required: true, placeholder: 'Ex.: Grandes navegações; Renascimento; Reformas religiosas' });
   const lista = el('div', { classe: 'grade-cartoes' });
 
   async function carregar() {
@@ -246,7 +385,7 @@ export async function telaBimestre(alvo) {
       const { sequencias } = await get('sequencias');
       if (!sequencias.length) return substituir(lista, vazio('Nenhuma sequência ainda.'));
       substituir(lista, ...sequencias.map((s) => el('a', { classe: 'cartao cartao-aula', href: `#/sequencia/${s.id}` }, [
-        el('span', { classe: 'meta', texto: `${s.serie}º ano${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''}` }),
+        el('span', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''}` }),
         el('h3', { texto: s.titulo || 'Gerando…' }),
         el('p', { classe: 'meta', texto: `${s.itens.length || s.quantidade} aulas · ${s.itens.filter((i) => i.aula_id).length} criadas` }),
       ])));
@@ -256,14 +395,17 @@ export async function telaBimestre(alvo) {
   }
   const form = el('form', { classe: 'cartao formulario' }, [
     el('p', { classe: 'campo-inteiro dica', texto: 'Informe os conteúdos do período e o Proff monta uma sequência de aulas encadeadas. Depois, gere cada aula com um clique.' }),
-    campo('Série', serie), campo('Turma', turma), campo('Bimestre', bimestre), campo('Quantidade de aulas', quantidade),
+    campo('Turma', turma), campo('Série', serie), campo('Matéria', materia), campo('Bimestre', bimestre), campo('Quantidade de aulas', quantidade),
     el('div', { classe: 'campo-inteiro' }, campo('Conteúdos do período', conteudos)),
     el('div', { classe: 'campo-inteiro' }, el('button', { type: 'submit', classe: 'botao botao-primario', texto: 'Planejar o bimestre' })),
   ]);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      const { sequencia } = await post('sequencias', { serie: serie.value, turma_id: turma.value || null, bimestre: bimestre.value || null, quantidade: quantidade.value, conteudos: conteudos.value });
+      const { sequencia } = await post('sequencias', {
+        etapa: etapaDaSerie(serie.value), serie: serie.value, materia: materia.value, turma_id: turma.value || null,
+        bimestre: bimestre.value || null, quantidade: quantidade.value, conteudos: conteudos.value,
+      });
       location.hash = `#/sequencia/${sequencia.id}`;
     } catch (erro) {
       aviso(erro.message, 'erro');
@@ -351,8 +493,10 @@ function secaoPlanejamento(p) {
       bloco('Competências', [
         el('p', { classe: 'meta', texto: 'Gerais' }),
         lista(p.competencias_gerais.map((n) => `${n}. ${COMPETENCIAS_GERAIS[n]}`), 'lista-simples'),
-        p.competencias_especificas.length ? el('p', { classe: 'meta', texto: 'Específicas de Matemática' }) : null,
-        lista(p.competencias_especificas.map((n) => `${n}. ${COMPETENCIAS_ESPECIFICAS[n]}`), 'lista-simples'),
+        ...(() => {
+          const esp = competenciasEspecificas(p);
+          return esp.itens.length ? [el('p', { classe: 'meta', texto: `Específicas de ${esp.area}` }), lista(esp.itens.map(([n, txt]) => `${n}. ${txt}`), 'lista-simples')] : [];
+        })(),
       ]),
       bloco('Avaliação', [lista(p.avaliacao, 'lista-check'), p.recuperacao ? el('p', { texto: `Recuperação: ${p.recuperacao}` }) : null]),
     ]),
@@ -399,7 +543,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
             await del(`sequencias/${s.id}`).then(() => ctx.navegar('#/bimestre'), (erro) => aviso(erro.message, 'erro'));
           }, 'botao botao-perigo'),
         ]),
-        el('p', { classe: 'meta', texto: `${s.serie}º ano${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''} · Conteúdos: ${s.conteudos}` }),
+        el('p', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''} · Conteúdos: ${s.conteudos}` }),
         ativa ? el('p', { classe: 'vazio', texto: etapaAtual?.id === 'planejamento' ? 'Escrevendo o planejamento detalhado (BNCC, objetivos e conteúdos)…' : 'Montando a sequência de aulas…' }) : null,
         !ativa && s.itens.length ? el('div', { classe: 'acoes acoes-esquerda' }, [
           p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
@@ -415,7 +559,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
           i.aula_id
             ? el('a', { classe: 'botao', href: `#/aula/${i.aula_id}`, texto: 'Abrir aula' })
             : botao('Gerar esta aula', () => ctx.novaAulaDe({
-              serie: String(s.serie), assunto: i.assunto, turma_id: s.turma_id, bimestre: s.bimestre ? String(s.bimestre) : '',
+              etapa: s.etapa || etapaDaSerie(s.serie), serie: String(s.serie), materia: s.materia || MATERIA_PADRAO, assunto: i.assunto, turma_id: s.turma_id, bimestre: s.bimestre ? String(s.bimestre) : '',
               observacoes: `Aula ${i.ordem} de ${s.itens.length} da sequência "${s.titulo}". Objetivo: ${i.objetivo}. ${i.observacoes || ''}`.trim(),
               sequencia_id: s.id, ordem: i.ordem,
             }), 'botao botao-primario'),
@@ -435,21 +579,27 @@ export async function telaSequencia(alvo, seqId, ctx) {
 // Banco de questões
 // ---------------------------------------------------------------------------
 export async function telaBanco(alvo) {
-  const serie = seletor([['', 'Todas as séries'], ...SERIES], '');
+  const serie = seletorSerie('', { vazio: ['', 'Todas as séries'] });
+  const materia = seletorMateria(null, '', { vazio: ['', 'Todas as matérias'] });
   const tipo = seletor([['', 'Todos os tipos'], ['multipla', 'Múltipla escolha'], ['discursiva', 'Discursiva']], '');
+  const dificuldade = seletor([['', 'Todas'], ['fácil', 'Fácil'], ['médio', 'Médio'], ['difícil', 'Difícil']], '');
+  const habilidade = el('input', { type: 'search', maxlength: 12, placeholder: 'Ex.: EF07HI06', autocapitalize: 'characters' });
   const busca = el('input', { type: 'search', placeholder: 'Buscar no enunciado ou assunto' });
   const lista = el('div');
   async function carregar() {
     substituir(lista, carregando());
     const q = new URLSearchParams();
     if (serie.value) q.set('serie', serie.value);
+    if (materia.value) q.set('materia', materia.value);
     if (tipo.value) q.set('tipo', tipo.value);
+    if (dificuldade.value) q.set('nivel', dificuldade.value);
+    if (habilidade.value.trim()) q.set('habilidade', habilidade.value.trim().toUpperCase());
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
       const { questoes } = await get(`questoes?${q}`);
       if (!questoes.length) return substituir(lista, vazio('Nenhuma questão. As questões das avaliações que você gera entram aqui automaticamente.'));
       substituir(lista, el('p', { classe: 'meta', texto: `${questoes.length} questões` }), ...questoes.map((x) => el('div', { classe: 'cartao questao-banco' }, [
-        el('p', { classe: 'meta', texto: `${x.serie}º ano · ${x.assunto} · ${x.tipo === 'multipla' ? 'múltipla escolha' : 'discursiva'}${x.nivel ? ` · ${x.nivel}` : ''}` }),
+        el('p', { classe: 'meta', texto: `${rotuloAula(x)} · ${x.assunto} · ${x.tipo === 'multipla' ? 'múltipla escolha' : 'discursiva'}${x.nivel ? ` · ${x.nivel}` : ''}${x.habilidades?.length ? ` · ${x.habilidades.join(', ')}` : ''}` }),
         el('p', { texto: x.enunciado }),
         x.alternativas?.length ? el('ol', { classe: 'alternativas', type: 'A' }, x.alternativas.map((a) => el('li', { texto: a }))) : null,
         el('p', { classe: 'resposta', texto: `Resposta: ${x.resposta}` }),
@@ -467,13 +617,12 @@ export async function telaBanco(alvo) {
     }
   }
   let espera;
-  busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 300); });
-  serie.addEventListener('change', carregar);
-  tipo.addEventListener('change', carregar);
+  for (const c of [busca, habilidade]) c.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 300); });
+  for (const c of [serie, materia, tipo, dificuldade]) c.addEventListener('change', carregar);
   substituir(alvo,
     el('h1', { texto: 'Banco de questões' }),
     el('p', { classe: 'dica', texto: 'Para montar uma prova com estas questões, abra a aula e use "Do banco de questões" na aba Avaliação.' }),
-    el('div', { classe: 'filtros' }, [campo('Série', serie), campo('Tipo', tipo), campo('Buscar', busca)]),
+    el('div', { classe: 'filtros' }, [campo('Série', serie), campo('Matéria', materia), campo('Tipo', tipo), campo('Dificuldade', dificuldade), campo('Habilidade BNCC', habilidade), campo('Buscar', busca)]),
     lista
   );
   carregar();
@@ -483,13 +632,15 @@ export async function telaBanco(alvo) {
 // Comunidade
 // ---------------------------------------------------------------------------
 export async function telaComunidade(alvo, ctx) {
-  const serie = seletor([['', 'Todas as séries'], ...SERIES], '');
+  const serie = seletorSerie('', { vazio: ['', 'Todas as séries'] });
+  const materia = seletorMateria(null, '', { vazio: ['', 'Todas as matérias'] });
   const busca = el('input', { type: 'search', placeholder: 'Buscar por assunto' });
   const lista = el('div', { classe: 'grade-cartoes' });
   async function carregar() {
     substituir(lista, carregando());
     const q = new URLSearchParams();
     if (serie.value) q.set('serie', serie.value);
+    if (materia.value) q.set('materia', materia.value);
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
       const { aulas } = await get(`comunidade?${q}`);
@@ -506,10 +657,10 @@ export async function telaComunidade(alvo, ctx) {
           }
         }, 'botao botao-pequeno');
         return el('div', { classe: 'cartao cartao-aula' }, [
-          el('div', { classe: 'cartao-aula-topo' }, [el('span', { classe: 'meta', texto: `${a.serie}º ano` }), el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) })]),
+          el('div', { classe: 'cartao-aula-topo' }, [el('span', { classe: 'meta', texto: rotuloAula(a) }), el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) })]),
           el('h2', { texto: a.titulo || a.assunto }),
           el('p', { classe: 'meta', texto: a.assunto }),
-          chips(a.tem),
+          chips(a.tem, a.materia),
           el('div', { classe: 'acoes acoes-esquerda' }, [
             curtir,
             a.publica && a.slug ? el('a', { classe: 'botao botao-pequeno', href: `/a/${a.slug}`, target: '_blank', rel: 'noopener', texto: 'Ver aula interativa' }) : null,
@@ -532,10 +683,11 @@ export async function telaComunidade(alvo, ctx) {
   let espera;
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 300); });
   serie.addEventListener('change', carregar);
+  materia.addEventListener('change', carregar);
   substituir(alvo,
     el('h1', { texto: 'Comunidade' }),
     el('p', { classe: 'dica', texto: 'Aulas que outros professores compartilharam. Use uma aula para copiá-la para a sua biblioteca e adaptar.' }),
-    el('div', { classe: 'filtros' }, [campo('Série', serie), campo('Buscar', busca)]),
+    el('div', { classe: 'filtros' }, [campo('Série', serie), campo('Matéria', materia), campo('Buscar', busca)]),
     lista
   );
   carregar();

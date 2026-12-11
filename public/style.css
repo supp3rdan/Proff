@@ -327,3 +327,31 @@ a.cartao-aula:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(3
 .lista-check li::before { content: "✓"; position: absolute; left: 2px; color: var(--verde); font-weight: 700; }
 .bloco-planejamento .lista-simples { list-style: none; padding-left: 0; }
 .lista-simples li { margin-bottom: 3px; }
+
+/* matérias: aviso de IA, partes em preparação e escolha de habilidades da BNCC */
+.aviso-ia { background: #fff6e6; color: #7a4009; margin: 12px 0 0; font-weight: 600; }
+.aviso-info { background: var(--azul-claro); color: var(--azul); margin: 0; }
+.aviso-info[hidden] { display: none; }
+.chip-status.em-preparo { border-style: dashed; background: #fff; }
+.aba-em-preparo { font-weight: 500; }
+.em-preparo { max-width: 60ch; }
+.em-preparo h2 { color: var(--azul); margin-top: 0; }
+fieldset.campo { border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; margin: 0; min-width: 0; }
+fieldset.campo legend { font-weight: 600; font-size: .95rem; padding: 0 4px; }
+.lista-habilidades { display: grid; grid-auto-rows: max-content; gap: 6px; max-height: 280px; overflow: auto; padding: 2px; }
+.habilidade-opcao {
+  display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: .92rem; line-height: 1.4;
+  border: 1px solid var(--borda); border-radius: 8px; padding: 8px 10px; cursor: pointer; background: #fff;
+}
+.habilidade-opcao:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }
+.habilidade-opcao:has(input:disabled) { cursor: not-allowed; color: var(--suave); }
+.habilidade-opcao input { margin-top: 3px; flex: none; width: 18px; height: 18px; }
+.habilidade-opcao span { font-weight: 400; font-size: .92rem; }
+.habilidade-opcao strong { color: var(--azul); font-weight: 700; }
+.opcoes-materias { display: flex; flex-wrap: wrap; gap: 8px; }
+.opcao-materia { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; border: 1px solid var(--borda); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.opcao-materia:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); color: var(--azul); }
+input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .habilidade-opcao, .opcao-materia { min-height: 44px; }
+}
