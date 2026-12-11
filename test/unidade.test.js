@@ -50,8 +50,9 @@ test('catálogo: etapas, séries e matérias', async () => {
   assert.equal(c.materiaNaEtapa('redacao', 'fundamental'), false);
   assert.equal(c.parteDisponivel('matematica', 'slides'), true);
   // fora da Matemática, uma parte só é liberada quando a matéria tem validador próprio (Passos 2 e 3: todas as matérias do Fundamental 2)
-  const completas = ['matematica', 'lingua_portuguesa', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica'];
-  for (const m of c.MATERIAS) assert.deepEqual(m.partes, completas.includes(m.id) ? ['plano', 'slides', 'prova', 'interativa'] : ['plano'], m.id);
+  // (Passos 2 a 4: todas as matérias já têm validador; `parteDisponivel` continua barrando uma parte que não esteja em `partes`)
+  for (const m of c.MATERIAS) assert.deepEqual(m.partes, ['plano', 'slides', 'prova', 'interativa'], m.id);
+  assert.deepEqual(c.partesEmPreparo('fisica'), []);
   // todas as matérias têm prompt-base e assuntos sugeridos em todas as séries da etapa
   const { baseDaMateria, etapasDoPlano } = await import('../public/core/prompt-base.js');
   const { assuntosSugeridos } = await import('../public/core/assuntos.js');
@@ -472,13 +473,16 @@ test('validadores: estrutura das questões e texto-base (Língua Portuguesa)', a
   assert.equal(semTexto.verificacao.confere, false);
 });
 
+const c_materiasSemMatematica = () => ['lingua_portuguesa', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica', 'fisica', 'quimica', 'biologia', 'filosofia', 'sociologia', 'redacao'];
+
 test('partes da aula por matéria: sem "Fórmulas" fora das matérias de fórmulas, numeradas e com roteiro do plano', async () => {
   const { secoesDaMateria, SECOES, montarApresentacao } = await import('../public/core/estrutura.js');
   assert.equal(secoesDaMateria('matematica'), SECOES);
-  for (const m of ['lingua_portuguesa', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica']) {
+  for (const m of c_materiasSemMatematica()) {
     const partes = secoesDaMateria(m);
-    assert.deepEqual(partes.map((p) => p.id), ['introducao', 'teoria', 'aplicacoes', 'pratica'], m);
-    assert.deepEqual(partes.map((p) => p.numero), [1, 2, 3, 4]);
+    const comFormulas = ['fisica', 'quimica'].includes(m); // só as matérias de equações mantêm a parte "Fórmulas"
+    assert.deepEqual(partes.map((p) => p.id), comFormulas ? ['introducao', 'teoria', 'formulas', 'aplicacoes', 'pratica'] : ['introducao', 'teoria', 'aplicacoes', 'pratica'], m);
+    assert.deepEqual(partes.map((p) => p.numero), comFormulas ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
     // a etapa de cada parte existe no plano da matéria (o prompt do material usa a etapa do plano)
     const { etapasDoPlano } = await import('../public/core/prompt-base.js');
     for (const p of partes) assert.ok(etapasDoPlano(m).includes(p.etapa), `${m}: ${p.etapa}`);
@@ -511,4 +515,43 @@ test('validadores: datas, séculos, dados com fonte, inglês e plano de Educaç�
   const avisos = v.avisosDoPlano('educacao_fisica', plano, {});
   assert.ok(avisos.some((a) => /aquecimento/.test(a)) && avisos.some((a) => /volta à calma/.test(a)) && avisos.some((a) => /somam 50 min/.test(a)), avisos.join('|'));
   assert.deepEqual(v.avisosDoPlano('matematica', plano, {}), []);
+});
+
+test('validadores: equações químicas balanceadas (Química)', async () => {
+  const v = await import('../public/core/validadores.js');
+  assert.deepEqual(v.contarAtomos('Ca(OH)2'), { Ca: 1, O: 2, H: 2 });
+  assert.deepEqual(v.contarAtomos('H₂O'), { H: 2, O: 1 });
+  assert.equal(v.contarAtomos('abc'), null);
+  assert.deepEqual(v.equacoesDesbalanceadas('2 H2 + O2 -> 2 H2O'), []);
+  assert.deepEqual(v.equacoesDesbalanceadas('N2 + 3 H2 → 2 NH3'), []);
+  assert.deepEqual(v.equacoesDesbalanceadas('2 Al + 3 Cl2 -> 2 AlCl3'), []);
+  assert.equal(v.equacoesDesbalanceadas('H2 + O2 -> H2O').length, 1);
+  assert.equal(v.equacoesDesbalanceadas('Fe + O2 -> Fe2O3').length, 1);
+  // questão: a equação do comando "Balanceie" não conta; a resposta desbalanceada, sim
+  const certa = { numero: 1, tipo: 'discursiva', enunciado: 'Balanceie: N2 + H2 -> NH3.', alternativas: [], resposta: 'N2 + 3 H2 -> 2 NH3', resolucao: [] };
+  const errada = { numero: 2, tipo: 'discursiva', enunciado: 'Balanceie: N2 + H2 -> NH3.', alternativas: [], resposta: 'N2 + H2 -> 2 NH3', resolucao: [] };
+  assert.equal(v.validarQuestoesDaMateria('quimica', [certa, errada]), 1);
+  assert.match(errada.verificacao.alertas[0], /desbalanceada/);
+  const [slide] = v.marcarEquacoesNosSlides([{ tipo: 'conteudo', titulo: 'Água', topicos: ['H2 + O2 -> H2O'], formula: '', notas: '' }]);
+  assert.match(slide.notas, /desbalanceada/);
+});
+
+test('validadores: rubrica do ENEM na Redação e citações em Filosofia', async () => {
+  const v = await import('../public/core/validadores.js');
+  assert.equal(v.RUBRICA_ENEM.length, 5);
+  assert.deepEqual(v.NOTAS_ENEM, [0, 40, 80, 120, 160, 200]);
+  const proposta = { numero: 5, tipo: 'discursiva', enunciado: 'Tema: leitura. Texto I: a. Texto II: b.', alternativas: [], resposta: 'invenção da IA', resolucao: ['invenção'] };
+  const [q] = v.prepararRedacao([proposta]);
+  assert.match(q.enunciado, /dissertativo-argumentativo/);
+  assert.match(q.enunciado, /direitos humanos/);
+  assert.match(q.resposta, /rubrica do ENEM/);
+  assert.equal(q.resolucao.length, 5 + 2, 'cinco competências, notas e aviso de nota zero');
+  assert.equal(q.verificacao.confere, true);
+  assert.equal(v.validarQuestoesDaMateria('redacao', [q]), 0);
+  const sem = { numero: 6, tipo: 'discursiva', enunciado: 'Tema: leitura.', alternativas: [], resposta: 'x', resolucao: [] };
+  v.prepararRedacao([sem]);
+  assert.equal(v.validarQuestoesDaMateria('redacao', [sem]), 1, 'faltam os textos motivadores');
+  const citacao = { numero: 1, tipo: 'discursiva', enunciado: 'Como disse Sócrates: “Só sei que nada sei e isso me basta”. Explique.', alternativas: [], resposta: 'x', resolucao: [] };
+  assert.equal(v.validarQuestoesDaMateria('filosofia', [citacao]), 1);
+  assert.match(citacao.verificacao.alertas[0], /citação literal/);
 });

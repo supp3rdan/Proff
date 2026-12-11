@@ -85,6 +85,8 @@ const BASES = {
       { nome: 'Escrita e revisão com a rubrica', instrucoes: 'Escrita orientada e revisão pelas cinco competências do ENEM.' },
       FECHAMENTO,
     ],
+    prova: 'Questões de múltipla escolha sobre as 5 competências da rubrica do ENEM, a estrutura do texto dissertativo-argumentativo, a proposta de intervenção e a coesão, cada uma com um trecho de exemplo dentro do enunciado. A questão discursiva é UMA proposta de redação no formato do ENEM: tema, Texto I e Texto II (criados para a prova ou de fonte real com autor e ano só se tiver certeza), e a instrução do texto dissertativo-argumentativo; a resposta e a resolução são preenchidas pelo sistema com a rubrica oficial.\n',
+    quantidade: { multipla: 4, discursiva: 1 },
     visao: '"generos_textuais": ["string"]',
   },
   lingua_inglesa: {

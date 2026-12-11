@@ -246,6 +246,79 @@ const AJUSTES_NOVOS = {
 };
 Object.assign(AJUSTES_DA_MATERIA, AJUSTES_NOVOS);
 
+// Ensino Médio (Passo 4). Física e Química mantêm a parte de fórmulas, com unidades.
+const exatasDoMedio = (formulas) => ({
+  secoes: {
+    introducao: { titulo: 'Problematização', subtitulo: 'Um fenômeno para explicar', etapa: 'Problematização' },
+    teoria: {
+      titulo: 'Explanação dos conceitos', subtitulo: 'O modelo científico em palavras simples', etapa: 'Explanação dos conceitos',
+      instrucoes: 'Conceitos e modelos científicos em linguagem clara, com analogias e SEM fórmulas; toda grandeza citada vem com a unidade do Sistema Internacional. Use o campo "destaque" para a ideia-chave do slide.',
+    },
+    formulas,
+    aplicacoes: {
+      titulo: 'Problemas resolvidos', subtitulo: 'Usando o que aprendemos', etapa: 'Aplicações e exercícios',
+      instrucoes: 'Problemas resolvidos passo a passo (tipo "exemplo"), do direto ao contextualizado, com os dados, a unidade de cada grandeza e a conferência da unidade da resposta.',
+    },
+    pratica: {
+      titulo: 'Aplicações e exercícios', subtitulo: 'Exercícios para a turma', etapa: 'Aplicações e exercícios',
+      instrucoes: 'Exercícios para a turma resolver (tipo "exercicio"), do mais fácil ao mais desafiador, com a resposta e as unidades.',
+    },
+  },
+});
+
+Object.assign(AJUSTES_DA_MATERIA, {
+  fisica: exatasDoMedio({
+    titulo: 'Equações e unidades', subtitulo: 'A ideia em linguagem da Física', etapa: 'Explanação dos conceitos',
+    instrucoes: 'Apresente as equações ligando cada uma à ideia explicada na teoria. Coloque a equação no campo "formula" e use os tópicos para dizer o significado e a unidade de cada grandeza (SI) e quando usar.',
+  }),
+  quimica: exatasDoMedio({
+    titulo: 'Equações e fórmulas', subtitulo: 'A ideia em linguagem da Química', etapa: 'Explanação dos conceitos',
+    instrucoes: 'Apresente fórmulas e equações químicas ligadas à teoria. Equações SEMPRE balanceadas, com a nomenclatura oficial (IUPAC); coloque a equação no campo "formula" e explique cada substância, a quantidade e a unidade (mol, g, L).',
+  }),
+  biologia: AJUSTES_DA_MATERIA.ciencias,
+  filosofia: humanas({
+    titulo: 'Leitura de texto filosófico', subtitulo: 'Ler devagar, com o pensador na mesa', etapa: 'Leitura de texto filosófico',
+    instrucoes: 'Trecho curto de um filósofo, com autor e obra. Se não tiver certeza das palavras exatas, explique a ideia com as suas palavras, SEM aspas, e indique a obra; nunca invente citação.',
+  }),
+  sociologia: humanas({
+    titulo: 'Análise de caso e dados', subtitulo: 'Da teoria à realidade social', etapa: 'Análise de caso e dados',
+    instrucoes: 'Estudo de caso (criado para a aula, dizendo que é fictício) ou dados sociais de fonte reconhecida (IBGE, pesquisas acadêmicas) com fonte e ano. Trate temas sensíveis com respeito, sem estereótipos.',
+  }),
+  redacao: {
+    semFormulas: SEM_FORMULAS,
+    secoes: {
+      introducao: {
+        titulo: 'Leitura da proposta', subtitulo: 'Tema, recorte e textos motivadores', etapa: 'Leitura da proposta e da coletânea',
+        instrucoes: 'Proposta de redação no formato do ENEM (tema, textos motivadores e instruções); identificação do tema e do recorte. Textos motivadores criados para a aula devem ser apresentados como tal; dados só com fonte e ano.',
+        material: '"conteudo": a proposta (tema entre aspas), 2 textos motivadores curtos (Texto I e Texto II) e 3 perguntas para identificar tema e recorte.',
+        slides: 'slides do tipo "conteudo": o tema, os textos motivadores (topicos = trechos) e as perguntas de leitura. Sem fórmulas.',
+        artigo: '"paragrafos": a proposta e os textos motivadores, e 1 parágrafo sobre como identificar o recorte. "caixas": 1 "dica".',
+      },
+      teoria: {
+        titulo: 'Estrutura dissertativo-argumentativa', subtitulo: 'Introdução, desenvolvimento e conclusão', etapa: 'Estrutura do texto dissertativo-argumentativo',
+        instrucoes: 'Estrutura do texto: introdução com tese, desenvolvimento com argumentos e conclusão com proposta de intervenção (agente, ação, meio ou modo, finalidade e detalhamento), e as 5 competências da rubrica do ENEM.',
+        material: '"conteudo": 6 a 9 itens explicando introdução, desenvolvimento e conclusão e a proposta de intervenção, com um exemplo curto de cada. "ideias_chave": as 5 competências da rubrica do ENEM em uma frase cada.',
+        slides: 'slides do tipo "conteudo" (titulo, topicos, destaque = a ideia-chave). Um slide deve listar as 5 competências do ENEM. Sem fórmulas.',
+        artigo: '"paragrafos": 3 a 5 parágrafos que explicam a estrutura do texto e a rubrica. SEM fórmulas. "caixas": 1 "definicao" (proposta de intervenção) e 1 "dica".',
+      },
+      aplicacoes: {
+        titulo: 'Repertório e argumentação', subtitulo: 'Ideias, exemplos e conectivos', etapa: 'Repertório e argumentação',
+        instrucoes: 'Repertório sociocultural pertinente (fatos, obras, leis, dados de fonte conhecida, com certeza) e estratégias de argumentação, em exemplos de parágrafos analisados passo a passo.',
+        material: '"exemplos": 2 ou 3 análises { "enunciado" (um parágrafo de argumentação de exemplo, criado para a aula), "passos" (tese, argumento, repertório, conectivos), "resposta" (como melhorar ou o que ele faz bem) }.',
+        slides: 'slides do tipo "exemplo" (titulo, enunciado = parágrafo de exemplo, passos = análise, resposta), um por análise.',
+        artigo: '"paragrafos": 1 parágrafo. "exemplos": 2 a 3 parágrafos de exemplo analisados em passos curtos. "caixas": 1 "atencao" sobre repertório sem fonte.',
+      },
+      pratica: {
+        titulo: 'Escrita e revisão com a rubrica', subtitulo: 'Escrever, revisar e pontuar', etapa: 'Escrita e revisão com a rubrica',
+        instrucoes: 'Escrita orientada e revisão em duplas pelas 5 competências do ENEM, com lista de verificação.',
+        material: '"exercicios": 2 ou 3 atividades { "enunciado" (comando de escrita ou revisão), "resposta" (critérios da rubrica que a atividade treina) }.',
+        slides: 'slides do tipo "exercicio" (titulo, enunciado, resposta = critérios da rubrica), um por atividade.',
+        artigo: '"paragrafos": 1 parágrafo curto. "exercicios": 3 atividades de escrita ou revisão com critérios e uma dica.',
+      },
+    },
+  },
+});
+
 /**
  * Partes da aula da matéria, já numeradas. Matemática (e as matérias sem ajuste) usa as 5 partes padrão.
  */

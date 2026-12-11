@@ -39,6 +39,7 @@ Seja conciso. Confira cada cálculo antes de responder.`;
     papel,
     materiaPorId(materia).exatas ? REGRAS_LATEX : 'Não use LaTeX nem cifrões para fórmulas (valores em reais são escritos como R$ 10,00).',
     'Não use quebras de linha dentro das strings; quando precisar de várias linhas, use listas.',
+    ...(materia === 'lingua_portuguesa' && etapa === 'medio' ? ['Inclua Literatura quando o tema for literário: escolas e períodos com autores e obras reais; trecho de obra só se tiver certeza das palavras exatas (senão, parafraseie sem aspas).'] : []),
     'Nunca invente fontes, autores, obras, datas, leis, dados ou citações. Se não tiver certeza de uma informação, não a use; se ela for indispensável, escreva [CONFERIR] ao lado para o professor revisar.',
     ...baseDaMateria(materia).regras,
     'Seja conciso.',
@@ -215,6 +216,11 @@ Formato do JSON:
 /** Questões objetivas OU discursivas, em chamadas separadas. */
 export function promptQuestoes(entrada, plano, visao, tipo) {
   const multipla = tipo === 'multipla';
+  const base = baseDaMateria(entrada.materia);
+  // Ensino Médio fora da Matemática: itens no estilo ENEM (texto-base, comando e alternativas)
+  const estiloEnem = etapaDaSerie(entrada.serie) === 'medio' && entrada.materia && entrada.materia !== MATERIA_PADRAO && entrada.materia !== 'redacao'
+    ? 'Estilo ENEM: cada questão de múltipla escolha tem um texto de apoio ou uma situação-problema contextualizada, um comando claro e 5 alternativas.\n'
+    : '';
   return {
     sistema: regras(entrada),
     usuario: `${contexto(entrada)}
@@ -223,11 +229,11 @@ Objetivos da aula: ${JSON.stringify(plano?.objetivos || [])}
 Erros comuns dos alunos: ${JSON.stringify(visao?.erros_comuns || [])}
 
 Crie as questões ${multipla ? 'de MÚLTIPLA ESCOLHA' : 'DISCURSIVAS'} de uma prova sobre o assunto [prova:${tipo}].
-Quantidade: ${multipla ? '6' : '2'} questões, a menos que o pedido do professor indique outra quantidade ou composição
+Quantidade: ${(base.quantidade || { multipla: 6, discursiva: 2 })[tipo]} questões, a menos que o pedido do professor indique outra quantidade ou composição
 (se o professor pedir só ${multipla ? 'questões discursivas' : 'questões de múltipla escolha'}, devolva a lista vazia).
 Misture os níveis fácil, médio e difícil e contextualize parte das questões.
 ${multipla ? 'Cada questão tem 5 alternativas (A a E) e só uma correta; use os erros comuns para criar alternativas plausíveis.' : 'Cada questão pede desenvolvimento; a resposta final é curta.'}
-${baseDaMateria(entrada.materia).prova || ''}Cada questão tem resolução completa (passos curtos).
+${estiloEnem}${base.prova || ''}Cada questão tem resolução completa (passos curtos).
 
 Formato do JSON:
 {

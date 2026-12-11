@@ -219,6 +219,7 @@ export function avisosDoPlano(materia, plano, visao) {
   const avisos = [];
   const texto = [plano?.titulo, ...(plano?.objetivos || []), ...(plano?.etapas || []).map((e) => e.descricao), ...(visao?.fontes || []).map((f) => `${f.descricao} ${f.referencia}`)].join('. ');
   if (HUMANAS_E_ARTE.includes(materia)) avisos.push(...problemasDeDatas(texto));
+  if (materia === 'quimica') for (const eq of equacoesDesbalanceadas(texto)) avisos.push(`Equação desbalanceada no plano: ${eq}`);
   if (materia === 'educacao_fisica' && Array.isArray(plano?.etapas)) {
     const nomes = plano.etapas.map((e) => e.nome.toLowerCase()).join(' ');
     if (!/aquec/.test(nomes)) avisos.push('O plano não tem aquecimento.');
@@ -236,8 +237,137 @@ export function avisosDoPlano(materia, plano, visao) {
 }
 
 // ---------------------------------------------------------------------------
+// Química: equações balanceadas
+// ---------------------------------------------------------------------------
+
+const SUBSCRITOS = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
+const ELEMENTO = /^[A-Z][a-z]?$/;
+
+/** "Ca(OH)2" → { Ca: 1, O: 2, H: 2 } (null se não for uma fórmula química reconhecível). */
+export function contarAtomos(formula) {
+  const f = String(formula).replace(/[₀-₉]/g, (c) => SUBSCRITOS[c]).replace(/_\{?(\d+)\}?/g, '$1').replace(/\s/g, '').replace(/\((?:aq|s|l|g)\)$/i, '');
+  if (!/^[A-Za-z0-9()]+$/.test(f) || !/[A-Z]/.test(f)) return null;
+  const pilha = [{}];
+  const re = /([A-Z][a-z]?)(\d*)|(\()|\)(\d*)/g;
+  let m;
+  let usado = 0;
+  while ((m = re.exec(f))) {
+    usado += m[0].length;
+    if (m[1]) {
+      if (!ELEMENTO.test(m[1])) return null;
+      const topo = pilha[pilha.length - 1];
+      topo[m[1]] = (topo[m[1]] || 0) + (m[2] ? Number(m[2]) : 1);
+    } else if (m[3]) pilha.push({});
+    else {
+      if (pilha.length < 2) return null;
+      const grupo = pilha.pop();
+      const k = m[4] ? Number(m[4]) : 1;
+      const topo = pilha[pilha.length - 1];
+      for (const [el, n] of Object.entries(grupo)) topo[el] = (topo[el] || 0) + n * k;
+    }
+  }
+  return usado === f.length && pilha.length === 1 ? pilha[0] : null;
+}
+
+/** Um termo "2 H2O"; palavras coladas ao redor ("Água H2", "H2O em") são descartadas pelo lado de fora. */
+function termo(texto, descartarDoInicio) {
+  const fichas = texto.trim().split(/\s+/);
+  while (fichas.length) {
+    const m = fichas.join(' ').match(/^(\d+)?\s*(.+)$/);
+    const atomos = m && contarAtomos(m[2]);
+    if (atomos) return { coef: m[1] ? Number(m[1]) : 1, atomos };
+    if (fichas.length === 1) return null;
+    if (descartarDoInicio) fichas.shift(); else fichas.pop();
+  }
+  return null;
+}
+
+function ladoDaEquacao(lado, esquerdo) {
+  const termos = lado.split(/\s\+\s|\s*\+\s*(?=\d*\s*[A-Z])/).map((t) => t.trim()).filter(Boolean);
+  const total = {};
+  for (let i = 0; i < termos.length; i++) {
+    const externo = esquerdo ? i === 0 : i === termos.length - 1; // só o termo de fora pode ter palavras soltas
+    const t = termo(termos[i], esquerdo) ?? null;
+    const exato = externo ? t : (() => { const m = termos[i].match(/^(\d+)?\s*(.+)$/); const at = m && contarAtomos(m[2]); return at ? { coef: m[1] ? Number(m[1]) : 1, atomos: at } : null; })();
+    if (!exato) return null;
+    for (const [el, n] of Object.entries(exato.atomos)) total[el] = (total[el] || 0) + n * exato.coef;
+  }
+  return total;
+}
+
+/** Equações do texto com os dois lados reconhecidos e número de átomos diferente (lista de equações). */
+export function equacoesDesbalanceadas(texto) {
+  const ruins = [];
+  const limpo = String(texto || '').replace(/\$/g, '').replace(/\\rightarrow|\\to|→|=>|⟶/g, '->');
+  for (const m of limpo.matchAll(/([A-Za-z0-9₀-₉()_{}+\s]{2,80}?)\s*->\s*([A-Za-z0-9₀-₉()_{}+\s]{2,80})/g)) {
+    const esquerda = ladoDaEquacao(m[1].trim(), true);
+    const direita = ladoDaEquacao(m[2].trim().replace(/[.,;]+$/, ''), false);
+    if (!esquerda || !direita) continue;
+    const el = new Set([...Object.keys(esquerda), ...Object.keys(direita)]);
+    if ([...el].some((e) => (esquerda[e] || 0) !== (direita[e] || 0))) ruins.push(`${m[1].trim()} -> ${m[2].trim()}`.replace(/_\{?(\d+)\}?/g, '$1'));
+  }
+  return ruins;
+}
+
+/** Slides de Química com equação desbalanceada ganham a observação do professor. */
+export function marcarEquacoesNosSlides(slides) {
+  return slides.map((s) => {
+    const texto = [s.formula, textoDoSlide(s)].join(' ');
+    if (/balanceie|balancear|acerte os coeficientes/i.test(texto)) return s;
+    const ruins = equacoesDesbalanceadas(texto);
+    return ruins.length ? { ...s, notas: `${s.notas ? `${s.notas} ` : ''}⚠ Equação desbalanceada neste slide: ${ruins.join('; ')}.` } : s;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Redação: rubrica do ENEM (matriz de referência, 5 competências de 0 a 200)
+// ---------------------------------------------------------------------------
+
+export const RUBRICA_ENEM = [
+  { competencia: 'Competência 1', nome: 'Domínio da modalidade escrita formal da língua portuguesa', pergunta: 'Ortografia, acentuação, pontuação, concordância, regência e sintaxe estão adequadas à norma culta?' },
+  { competencia: 'Competência 2', nome: 'Compreensão da proposta e aplicação de conceitos de várias áreas do conhecimento', pergunta: 'O texto desenvolve o tema, é dissertativo-argumentativo e usa repertório sociocultural pertinente?' },
+  { competencia: 'Competência 3', nome: 'Seleção, relação, organização e interpretação de informações em defesa de um ponto de vista', pergunta: 'Há projeto de texto, com tese clara e argumentos consistentes e bem encadeados?' },
+  { competencia: 'Competência 4', nome: 'Conhecimento dos mecanismos linguísticos necessários para a construção da argumentação', pergunta: 'Os parágrafos e as ideias estão articulados por conectivos e recursos coesivos variados?' },
+  { competencia: 'Competência 5', nome: 'Proposta de intervenção respeitando os direitos humanos', pergunta: 'Há agente, ação, meio ou modo, finalidade e detalhamento, sem ferir os direitos humanos?' },
+];
+export const NOTAS_ENEM = [0, 40, 80, 120, 160, 200];
+export const AVISO_NOTA_ZERO = 'Nota zero: fuga total ao tema, texto que não seja dissertativo-argumentativo, até 7 linhas, cópia dos textos motivadores, texto em branco ou com partes desconectadas. Desrespeito aos direitos humanos zera a Competência 5. Confira a Cartilha do Participante do Enem vigente (Inep).';
+
+/** Rubrica em linhas de texto (a "resolução" da proposta de redação no gabarito). */
+export const rubricaEmLinhas = () => [
+  ...RUBRICA_ENEM.map((c) => `${c.competencia} (0 a 200): ${c.nome}. ${c.pergunta}`),
+  `Notas por competência: ${NOTAS_ENEM.join(', ')}. Total: de 0 a 1000.`,
+  AVISO_NOTA_ZERO,
+];
+
+const INSTRUCOES_ENEM = 'A partir da leitura dos textos motivadores e com base nos conhecimentos construídos ao longo da sua formação, redija um texto dissertativo-argumentativo em modalidade escrita formal da língua portuguesa, de 8 a 30 linhas. Selecione, organize e relacione argumentos e fatos em defesa de um ponto de vista e apresente uma proposta de intervenção que respeite os direitos humanos, com agente, ação, meio ou modo, finalidade e detalhamento. Não copie os textos motivadores.';
+
+/**
+ * Proposta de redação: o gabarito é a rubrica do ENEM (por código, nunca inventada pela IA) e as instruções
+ * oficiais entram se a IA esqueceu. Questão fica fora da segunda resolução por outro modelo.
+ */
+export function prepararRedacao(questoes) {
+  for (const q of questoes) {
+    if (q.tipo !== 'discursiva') continue;
+    q.proposta = true;
+    if (!/dissertativo-argumentativo/i.test(q.enunciado) || !/proposta de interven/i.test(q.enunciado)) q.enunciado = `${q.enunciado}\n${INSTRUCOES_ENEM}`;
+    if (!/direitos humanos/i.test(q.enunciado)) q.enunciado = `${q.enunciado} Respeite os direitos humanos.`;
+    q.resposta = 'Corrija pela rubrica do ENEM: 5 competências, de 0 a 200 pontos cada (total de 0 a 1000).';
+    q.resolucao = rubricaEmLinhas();
+    q.verificacao = { resposta_verificador: null, confere: true, rubrica: true };
+  }
+  return questoes;
+}
+
+const CITACAO = /[“"]([^”"]{25,})[”"]\s*(?:\(([^)]+)\)|[—–-]\s*[A-ZÀ-Ú][\wÀ-ú. ]+)?/;
+/** Citação literal em aspas: a IA pode ter inventado ou deturpado; o professor deve conferir a fonte. */
+export const temCitacaoLiteral = (texto) => CITACAO.test(String(texto || '')) && /(disse|afirm|escreve|defend|segundo|para [A-Z]|—|–|\()/.test(String(texto));
+
+// ---------------------------------------------------------------------------
 // Validação das questões
 // ---------------------------------------------------------------------------
+
+export const NATUREZA = ['ciencias', 'fisica', 'quimica', 'biologia'];
 
 const CITA_TEXTO = /\b(o texto|do texto|no texto|o trecho|do trecho|no trecho|o poema|o fragmento|a charge|a tirinha|o par[aá]grafo)\b/i;
 
@@ -268,7 +398,7 @@ function alertasDeEstrutura(q) {
 /** Alertas próprios da matéria para uma questão. */
 function alertasDaMateria(materia, q) {
   const alertas = [];
-  if (materia === 'ciencias' || materiaPorId(materia)?.exatas) {
+  if (NATUREZA.includes(materia)) {
     const unidade = alertaDeUnidade(q);
     if (unidade) alertas.push(unidade);
     const riscos = riscosDoTexto(q.enunciado);
@@ -276,6 +406,17 @@ function alertasDaMateria(materia, q) {
   }
   if (HUMANAS_E_ARTE.includes(materia)) {
     for (const p of problemasDeDatas(`${q.enunciado}. ${(q.alternativas || []).join('. ')}. ${q.resposta}`)) alertas.push(p);
+  }
+  if (materia === 'redacao' && q.proposta && (!/texto i\b/i.test(q.enunciado) || !/texto ii\b/i.test(q.enunciado))) {
+    alertas.push('A proposta deve trazer ao menos dois textos motivadores (Texto I e Texto II).');
+  }
+  if (materia === 'quimica') {
+    const textos = [q.resposta, ...(q.resolucao || []), ...(q.alternativas || [])];
+    if (!/balanceie|balancear|acerte os coeficientes|complete a equa/i.test(q.enunciado)) textos.push(q.enunciado);
+    for (const eq of equacoesDesbalanceadas(textos.join(' ; '))) alertas.push(`Equação desbalanceada: ${eq}`);
+  }
+  if (['filosofia', 'sociologia'].includes(materia) && temCitacaoLiteral(`${q.enunciado} ${q.resposta}`)) {
+    alertas.push('Há uma citação literal atribuída a um autor: confirme a fonte e as palavras exatas, ou troque por paráfrase sem aspas.');
   }
   if (['geografia', 'sociologia'].includes(materia) && dadoSemFonte(q.enunciado)) alertas.push('A questão traz um dado numérico sem fonte nem ano.');
   if (materia === 'lingua_inglesa' && palavrasEmIngles(`${q.enunciado} ${(q.alternativas || []).join(' ')}`) < 2 && !/vocabul|tradu|significa|pron[uú]ncia|ingl[eê]s/i.test(q.enunciado)) {
@@ -312,5 +453,11 @@ export const nomeDoValidador = (materia) => ({
   lingua_inglesa: 'texto em inglês e estrutura',
   arte: 'datas e estrutura',
   educacao_fisica: 'estrutura das questões',
+  fisica: 'unidades e estrutura (+ SymPy)',
+  quimica: 'equações balanceadas, unidades e estrutura (+ SymPy)',
+  biologia: 'segurança e estrutura',
+  filosofia: 'citações, datas e estrutura',
+  sociologia: 'dados com fonte, citações e estrutura',
+  redacao: 'rubrica do ENEM',
   lingua_portuguesa: 'texto-base e estrutura',
 }[materia] || 'estrutura das questões');

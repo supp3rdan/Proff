@@ -554,7 +554,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (!prova) return conteudo.append(vazio('O gabarito aparece depois que a avaliação for gerada.'));
     const v = e.verificacao;
     const revisar = prova.questoes.filter((q) => q.verificacao && q.verificacao.confere !== true).map((q) => q.numero);
-    const metodo = { 'sympy+ia': 'SymPy + IA', 'unidades+ia': 'unidades + IA' }[v?.metodo] || 'IA';
+    const metodo = { 'sympy+ia': 'SymPy + IA', 'unidades+ia': 'unidades + IA', rubrica: 'rubrica do ENEM' }[v?.metodo] || 'IA';
     conteudo.append(
       barraAcoes(botao('Imprimir gabarito', () => imprimir('gabarito'))),
       !v?.concluida

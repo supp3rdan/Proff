@@ -239,14 +239,6 @@ test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () =
   assert.deepEqual(plano.etapas.map((e) => e.nome), ['Problematização', 'Contextualização', 'Análise de fontes históricas', 'Atividade e debate', 'Fechamento']);
   assert.ok(aula.estado.visao.fontes.length > 0);
 
-  // partes ainda sem validador próprio (Física do Ensino Médio) seguem em preparação
-  const fisica = (await chamar('POST', 'aulas', { token: caio, corpo: { serie: '1', materia: 'fisica', assunto: 'Movimento uniforme' } })).dados;
-  await esperarTarefa(caio, fisica.tarefa.id);
-  for (const tipo of ['slides', 'prova', 'interativa']) {
-    const r = await chamar('POST', `aulas/${fisica.aula.id}/gerar`, { token: caio, corpo: { tipo } });
-    assert.equal(r.status, 409, tipo);
-    assert.match(r.dados.erro, /em preparação para Física/);
-  }
   // gerar o plano de novo continua permitido
   const denovo = (await chamar('POST', `aulas/${aula.id}/gerar`, { token: caio, corpo: { tipo: 'plano' } })).dados;
   assert.equal((await esperarTarefa(caio, denovo.tarefa.id)).status, 'pronta');
@@ -291,8 +283,10 @@ test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () =
 
 test('Fundamental 2 completo: slides, prova com conferência, interativa e gabarito de cada matéria no demo', async () => {
   const eva = await login('eva@escola.br');
-  for (const [materia, serie, assunto] of [['ciencias', '8', 'Densidade e flutuação'], ['lingua_portuguesa', '7', 'Crônica'], ['historia', '7', 'Grandes navegações'], ['geografia', '6', 'Mapas e escala'], ['lingua_inglesa', '7', 'Simple present'], ['arte', '8', 'Cores'], ['educacao_fisica', '6', 'Handebol']]) {
-    const criada = (await chamar('POST', 'aulas', { token: eva, corpo: { etapa: 'fundamental', serie, materia, assunto } })).dados;
+  for (const [materia, serie, assunto] of [['ciencias', '8', 'Densidade e flutuação'], ['lingua_portuguesa', '7', 'Crônica'], ['historia', '7', 'Grandes navegações'], ['geografia', '6', 'Mapas e escala'], ['lingua_inglesa', '7', 'Simple present'], ['arte', '8', 'Cores'], ['educacao_fisica', '6', 'Handebol'],
+    ['fisica', '1', 'Velocidade média'], ['quimica', '1', 'Balanceamento de equações'], ['biologia', '1', 'Células'], ['filosofia', '1', 'Sócrates'], ['sociologia', '2', 'Socialização e cultura'], ['redacao', '3', 'Texto dissertativo-argumentativo']]) {
+    const etapa = Number(serie) >= 6 ? 'fundamental' : 'medio';
+    const criada = (await chamar('POST', 'aulas', { token: eva, corpo: { etapa, serie, materia, assunto } })).dados;
     assert.equal((await esperarTarefa(eva, criada.tarefa.id)).status, 'pronta', `${materia}: plano`);
     const gerar = async (tipo) => {
       const r = await chamar('POST', `aulas/${criada.aula.id}/gerar`, { token: eva, corpo: { tipo } });
@@ -306,26 +300,34 @@ test('Fundamental 2 completo: slides, prova com conferência, interativa e gabar
     await gerar('slides');
     let aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
     const divisores = aula.estado.slides.slides.filter((s) => s.tipo === 'secao');
-    assert.equal(divisores.length, 4, materia);
-    assert.ok(!divisores.some((d) => d.secao === 'formulas'));
+    const comFormulas = ['fisica', 'quimica'].includes(materia);
+    assert.equal(divisores.length, comFormulas ? 5 : 4, materia);
+    assert.equal(divisores.some((d) => d.secao === 'formulas'), comFormulas);
     assert.ok(aula.estado.slides.slides.every((s) => ['capa', 'secao', 'resumo'].includes(s.tipo) || s.secaoTitulo), 'slides com o nome da parte');
 
     // prova: segunda resolução diverge na questão 3 e o validador da matéria roda
     await gerar('prova');
     aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
     const { prova, verificacao } = aula.estado;
-    assert.equal(prova.questoes.length, 6);
+    assert.equal(prova.questoes.length, materia === 'redacao' ? 5 : 6);
     assert.equal(verificacao.concluida, true);
     assert.ok(verificacao.revisar.includes(3), `${materia}: questão 3 diverge`);
     assert.notEqual(verificacao.validador, 'SymPy');
     assert.ok(prova.questoes.every((q) => Array.isArray(q.verificacao.alertas)), 'alertas do validador em toda questão');
-    assert.match(prova.instrucoes, /justifique/);
+    assert.match(prova.instrucoes, materia === 'redacao' ? /8 a 30 linhas/ : /justifique/);
+    if (materia === 'redacao') {
+      const proposta = prova.questoes.find((q) => q.proposta);
+      assert.match(proposta.resposta, /rubrica do ENEM/);
+      assert.equal(proposta.resolucao.length, 7);
+      assert.equal(aula.estado.verificacao.metodo, 'ia');
+      assert.ok(!verificacao.revisar.includes(proposta.numero), 'a proposta é corrigida pela rubrica, não pela 2ª resolução');
+    }
 
     // interativa: sem visualizações de Matemática, sem desafios numéricos de Língua Portuguesa
     const interativa = await gerar('interativa');
     assert.ok(!interativa.etapas.some((e) => e.id === 'visualizacoes'), 'sem gráficos de Matemática');
     aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
-    assert.equal(Object.keys(aula.estado.interativa.secoes).length, 4);
+    assert.equal(Object.keys(aula.estado.interativa.secoes).length, comFormulas ? 5 : 4);
     assert.ok(aula.estado.interativa.jogos.quiz.length >= 3);
   }
 

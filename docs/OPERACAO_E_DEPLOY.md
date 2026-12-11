@@ -113,5 +113,5 @@ Limpeza opcional comentada no fim da migration: apagar `eventos_ia` e `cache_ia`
 | Projeto do Supabase pausado | Inatividade no plano gratuito | Reativar no painel do Supabase |
 | "O banco de dados precisa ser atualizado" no bimestre | Coluna `sequencias.detalhes` não existe | Rodar `supabase/migrations/20261125000000_planejamento_detalhado.sql` no SQL Editor |
 | "O banco de dados precisa ser atualizado: rode …20261211000000_materias.sql" | Colunas `etapa`, `materia`, `materias` ou `habilidades` (ou a tabela `materias`) não existem | Rodar `20261211000000_materias.sql` e depois `20261211000001_bncc_completa.sql` no SQL Editor |
-| Slides, avaliação ou interativa "em breve" | A matéria ainda não tem validador próprio (só o plano está liberado; Matemática e as matérias do Fundamental 2 já têm todas as partes) | Comportamento esperado; Matemática tem todas as partes |
+| Slides, avaliação ou interativa "em breve" | A matéria ainda não tem validador próprio (só pode ocorrer se uma parte for retirada de `partes` no catálogo; hoje todas as matérias têm todas as partes) | Comportamento esperado; Matemática tem todas as partes |
 | "Não foi possível carregar o gerador de .docx" | CDN jsDelivr bloqueada | Conferir a rede; o arquivo vem de `cdn.jsdelivr.net/npm/docx@9.8.1` |

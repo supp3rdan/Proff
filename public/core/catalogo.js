@@ -39,7 +39,6 @@ export const AREAS = {
 };
 
 export const PARTES = ['plano', 'slides', 'prova', 'interativa'];
-const SO_PLANO = ['plano'];
 
 /**
  * Matérias do Proff.
@@ -52,16 +51,16 @@ const SO_PLANO = ['plano'];
  */
 export const MATERIAS = [
   { id: 'lingua_portuguesa', nome: 'Língua Portuguesa', nomes: { medio: 'Língua Portuguesa e Literatura' }, etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LP'], medio: ['LP', 'LGG'] }, perfil: 'texto', partes: PARTES },
-  { id: 'redacao', nome: 'Redação', etapas: ['medio'], area: 'linguagens', componentes: { medio: ['LP', 'LGG'] }, perfil: 'texto', partes: SO_PLANO, dica: 'Módulo de Língua Portuguesa com a rubrica do ENEM.' },
+  { id: 'redacao', nome: 'Redação', etapas: ['medio'], area: 'linguagens', componentes: { medio: ['LP', 'LGG'] }, perfil: 'texto', partes: PARTES, dica: 'Módulo de Língua Portuguesa com a rubrica do ENEM.' },
   { id: 'matematica', nome: 'Matemática', etapas: ['fundamental', 'medio'], area: 'matematica', componentes: { fundamental: ['MA'], medio: ['MAT'] }, perfil: 'matematica', exatas: true, partes: PARTES },
   { id: 'ciencias', nome: 'Ciências', etapas: ['fundamental'], area: 'natureza', componentes: { fundamental: ['CI'] }, perfil: 'texto', exatas: true, partes: PARTES },
-  { id: 'fisica', nome: 'Física', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
-  { id: 'quimica', nome: 'Química', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
-  { id: 'biologia', nome: 'Biologia', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'texto', partes: SO_PLANO },
+  { id: 'fisica', nome: 'Física', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: PARTES },
+  { id: 'quimica', nome: 'Química', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: PARTES },
+  { id: 'biologia', nome: 'Biologia', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'texto', partes: PARTES },
   { id: 'historia', nome: 'História', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['HI'], medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
   { id: 'geografia', nome: 'Geografia', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['GE'], medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
-  { id: 'filosofia', nome: 'Filosofia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'sociologia', nome: 'Sociologia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
+  { id: 'filosofia', nome: 'Filosofia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
+  { id: 'sociologia', nome: 'Sociologia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
   { id: 'lingua_inglesa', nome: 'Língua Inglesa', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LI'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },
   { id: 'arte', nome: 'Arte', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['AR'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },
   { id: 'educacao_fisica', nome: 'Educação Física', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['EF'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },

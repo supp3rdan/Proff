@@ -126,16 +126,19 @@ const conteudo = (s) => ({ tipo: 'conteudo', notas: 'Converse com a turma antes 
 function montar(d) {
   const [intro, teoria, aplic, prat] = [d.intro, d.teoria, d.aplic, d.prat];
   const paragrafo = (slides) => slides.map((x) => `${x.titulo}: ${(x.topicos || []).join('; ')}.`);
+  const formulas = d.formulas || []; // só Física e Química têm a parte de fórmulas
   return {
     slides: {
       introducao: intro.map(conteudo),
       teoria: teoria.map(conteudo),
+      formulas: formulas.map((f) => conteudo({ titulo: f.titulo, topicos: f.topicos, formula: f.latex })),
       aplicacoes: aplic.map((a) => ({ tipo: 'exemplo', notas: 'Conduza a leitura passo a passo com a turma.', ...a })),
       pratica: prat.map((x) => ({ tipo: 'exercicio', notas: 'Dê tempo para pensar antes de discutir.', ...x })),
     },
     artigos: {
       introducao: { titulo: intro[0].titulo, paragrafos: paragrafo(intro), caixas: [{ tipo: 'curiosidade', titulo: 'Para pensar', texto: d.curiosidade }] },
       teoria: { titulo: teoria[0].titulo, paragrafos: paragrafo(teoria), caixas: [{ tipo: 'dica', titulo: 'Dica', texto: d.dica }] },
+      formulas: { titulo: 'Equações e unidades', paragrafos: ['Veja como a ideia vira equação.'], formulas: formulas.map((f) => ({ latex: f.latex, explicacao: f.topicos.join('; ') })), caixas: [{ tipo: 'atencao', titulo: 'Unidades', texto: d.atencao }] },
       aplicacoes: { titulo: aplic[0].titulo, paragrafos: ['Acompanhe o passo a passo abaixo.'], exemplos: aplic.map((a) => ({ enunciado: a.enunciado, passos: a.passos, resposta: a.resposta })), caixas: [{ tipo: 'atencao', titulo: 'Atenção', texto: d.atencao }] },
       pratica: { titulo: prat[0].titulo, paragrafos: ['Tente responder antes de abrir a resposta.'], exercicios: prat.map((x) => ({ enunciado: x.enunciado, resposta: x.resposta, dica: 'Releia o que vimos nesta aula.' })) },
     },
@@ -302,7 +305,198 @@ const EDUCACAO_FISICA = montar({
   pares: [{ termo: 'Aquecimento', significado: 'prepara o corpo' }, { termo: 'Passe', significado: 'fundamento do handebol' }, { termo: 'Adaptação', significado: 'garante a participação de todos' }, { termo: 'Volta à calma', significado: 'alongamento e respiração' }],
 });
 
-const BANCO = { ciencias: CIENCIAS, lingua_portuguesa: PORTUGUES, historia: HISTORIA, geografia: GEOGRAFIA, lingua_inglesa: INGLES, arte: ARTE, educacao_fisica: EDUCACAO_FISICA };
+// ---------------------------------------------------------------------------
+// Ensino Médio (Passo 4)
+// ---------------------------------------------------------------------------
+const FISICA = montar({
+  curiosidade: 'A velocidade média esconde as variações: um carro pode parar no sinal e ainda ter média de 40 km/h.', dica: 'Converta tudo para o SI antes de calcular: km/h ÷ 3,6 = m/s.', atencao: 'Cuidado com as unidades: 72 km/h não é 72 m/s.',
+  intro: [{ titulo: 'Quanto tempo leva uma viagem?', topicos: ['Você sai às 8 h e chega às 10 h', 'Percorreu 180 km', 'Como descrever "o quão rápido" foi a viagem?'], destaque: 'Velocidade relaciona distância e tempo.' }],
+  teoria: [{ titulo: 'Velocidade média', topicos: ['Relaciona a distância percorrida ao tempo gasto', 'Unidade no SI: m/s', 'Para converter: km/h ÷ 3,6 = m/s'], destaque: 'Quanto mais distância em menos tempo, maior a velocidade.' }],
+  formulas: [{ titulo: 'Velocidade média', latex: 'v_m = \\frac{\\Delta s}{\\Delta t}', topicos: ['$v_m$: velocidade média, em m/s', '$\\Delta s$: distância percorrida, em m', '$\\Delta t$: intervalo de tempo, em s'] }],
+  aplic: [{ titulo: 'Viagem de carro', enunciado: 'Um carro percorre 180 km em 2 h. Qual é a velocidade média em km/h e em m/s?', passos: ['$v_m = 180 \\text{ km} \\div 2 \\text{ h} = 90 \\text{ km/h}$', 'Converta: $90 \\div 3{,}6 = 25 \\text{ m/s}$'], resposta: '90 km/h = 25 m/s' }],
+  prat: [{ titulo: 'Sua vez', enunciado: 'Um ciclista percorre 30 m em 5 s. Qual é a velocidade média?', resposta: '6 m/s' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'Um corpo percorre 100 m em 20 s. Qual é a sua velocidade média?', ['2 m/s', '5 m/s', '10 m/s', '20 m/s', '50 m/s'], 'B', '100 m ÷ 20 s = 5 m/s.'),
+    MULTIPLA(2, 'fácil', 'A velocidade de 36 km/h corresponde a:', ['10 m/s', '36 m/s', '3,6 m/s', '100 m/s', '1 m/s'], 'A', '36 ÷ 3,6 = 10 m/s.'),
+    MULTIPLA(3, 'médio', 'Qual é a unidade de velocidade no Sistema Internacional?', ['m/s', 'km', 's', 'm', 'kg'], 'A', 'Distância em m e tempo em s.'),
+    MULTIPLA(4, 'médio', 'Se a velocidade é constante, a distância percorrida é proporcional:', ['ao tempo', 'à massa', 'à cor', 'à altura', 'ao peso'], 'A', 'Δs = v · Δt.'),
+    DISCURSIVA(5, 'médio', 'Um carro percorre 150 km em 2 h. Qual é a velocidade média? Dê a resposta com a unidade.', '75 km/h', '150 km ÷ 2 h = 75 km/h.'),
+    DISCURSIVA(6, 'difícil', 'Converta 72 km/h para m/s.', '20 m/s', '72 ÷ 3,6 = 20 m/s.'),
+  ],
+  verificador: ['B', 'A', 'B', 'A', '75000 m/h', '20 m/s'],
+  quiz: [
+    { pergunta: 'Velocidade média é:', alternativas: ['distância ÷ tempo', 'massa ÷ volume', 'força × distância', 'tempo × massa'], correta: 0, explicacao: 'Relaciona distância e tempo.' },
+    { pergunta: '18 km/h correspondem a:', alternativas: ['5 m/s', '18 m/s', '1,8 m/s', '50 m/s'], correta: 0, explicacao: '18 ÷ 3,6 = 5 m/s.' },
+    { pergunta: 'Unidade de velocidade no SI:', alternativas: ['m/s', 'km/h', 'N', 'J'], correta: 0, explicacao: 'Metro por segundo.' },
+    { pergunta: 'Em 10 s a 3 m/s, a distância percorrida é:', alternativas: ['30 m', '3 m', '13 m', '0,3 m'], correta: 0, explicacao: '3 m/s × 10 s = 30 m.' },
+  ],
+  vf: [
+    { afirmacao: '36 km/h é maior que 10 m/s.', verdadeiro: false, explicacao: '36 km/h = 10 m/s: são iguais.' },
+    { afirmacao: 'A velocidade média usa a distância total e o tempo total.', verdadeiro: true, explicacao: 'É a definição.' },
+    { afirmacao: 'A unidade de velocidade no SI é o km/h.', verdadeiro: false, explicacao: 'No SI é m/s.' },
+  ],
+  pares: [{ termo: 'v = Δs/Δt', significado: 'velocidade média' }, { termo: 'm/s', significado: 'unidade no SI' }, { termo: 'km/h ÷ 3,6', significado: 'converte para m/s' }, { termo: 'Δt', significado: 'intervalo de tempo' }],
+});
+
+const QUIMICA = montar({
+  curiosidade: 'A lei da conservação das massas foi formulada por Antoine Lavoisier, no final do século XVIII.', dica: 'Balanceie um elemento por vez, deixando por último o oxigênio e o hidrogênio.', atencao: 'Nunca mude os índices (subscritos) para balancear: só os coeficientes.',
+  intro: [{ titulo: 'Para onde vai a vela que queima?', topicos: ['A vela diminui de tamanho', 'A massa "sumiu"?', 'O que a Química diz sobre isso?'], destaque: 'Na natureza nada some: tudo se transforma.' }],
+  teoria: [{ titulo: 'Conservação das massas', topicos: ['Em um sistema fechado, a massa total se conserva', 'Os átomos não são criados nem destruídos', 'Por isso a equação química deve estar balanceada'], destaque: 'Mesmos átomos antes e depois.' }],
+  formulas: [{ titulo: 'Equação balanceada', latex: '2\\,H_2 + O_2 \\rightarrow 2\\,H_2O', topicos: ['2 mol de $H_2$ reagem com 1 mol de $O_2$', 'Formam 2 mol de $H_2O$', 'Há 4 átomos de H e 2 de O de cada lado'] }],
+  aplic: [{ titulo: 'Balanceando', enunciado: 'Balanceie a equação: H2 + O2 -> H2O.', passos: ['À esquerda: 2 H e 2 O; à direita: 2 H e 1 O', 'Coloque 2 antes da H2O: 4 H e 2 O à direita', 'Coloque 2 antes do H2: 4 H à esquerda'], resposta: '2 H2 + O2 -> 2 H2O' }],
+  prat: [{ titulo: 'Sua vez', enunciado: 'Balanceie a equação: N2 + H2 -> NH3.', resposta: 'N2 + 3 H2 -> 2 NH3' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'Na equação 2 H2 + O2 -> 2 H2O, quantos átomos de hidrogênio há nos reagentes?', ['2', '4', '6', '1', '8'], 'B', '2 moléculas de H2 têm 4 átomos de H.'),
+    MULTIPLA(2, 'fácil', 'Quem formulou a lei da conservação das massas?', ['Lavoisier', 'Dalton', 'Bohr', 'Rutherford', 'Thomson'], 'A', 'Foi Antoine Lavoisier.'),
+    MULTIPLA(3, 'médio', 'Em um sistema fechado, a massa dos reagentes é ___ à massa dos produtos.', ['igual', 'maior', 'menor', 'o dobro', 'zero'], 'A', 'A massa se conserva.'),
+    MULTIPLA(4, 'médio', 'Balancear uma equação serve para:', ['conservar o número de átomos de cada elemento', 'mudar os reagentes', 'aumentar a temperatura', 'criar elementos', 'apagar os produtos'], 'A', 'Garante a conservação dos átomos.'),
+    DISCURSIVA(5, 'médio', 'Balanceie a equação: N2 + H2 -> NH3.', 'N2 + 3 H2 -> 2 NH3', 'N: 2 = 2; H: 6 = 6.'),
+    DISCURSIVA(6, 'difícil', 'Quantos mol correspondem a 36 g de água (massa molar 18 g/mol)? Dê a resposta com a unidade.', '2 mol', '36 g ÷ 18 g/mol = 2 mol.'),
+  ],
+  verificador: ['B', 'A', 'B', 'A', 'N2 + 3H2 -> 2NH3', '2 mol'],
+  quiz: [
+    { pergunta: 'Quem enunciou a conservação das massas?', alternativas: ['Lavoisier', 'Bohr', 'Newton', 'Darwin'], correta: 0, explicacao: 'Lavoisier.' },
+    { pergunta: 'Na equação balanceada, o número de átomos é:', alternativas: ['igual dos dois lados', 'maior nos produtos', 'menor nos produtos', 'zero'], correta: 0, explicacao: 'Os átomos se conservam.' },
+    { pergunta: 'Para balancear, mudamos:', alternativas: ['os coeficientes', 'os índices', 'os elementos', 'a temperatura'], correta: 0, explicacao: 'Nunca os índices.' },
+    { pergunta: 'A massa molar da água é:', alternativas: ['18 g/mol', '2 g/mol', '16 g/mol', '10 g/mol'], correta: 0, explicacao: '2 × 1 + 16 = 18 g/mol.' },
+  ],
+  vf: [
+    { afirmacao: 'Os átomos são destruídos numa reação química.', verdadeiro: false, explicacao: 'Apenas se rearranjam.' },
+    { afirmacao: '2 H2 + O2 -> 2 H2O está balanceada.', verdadeiro: true, explicacao: '4 H e 2 O de cada lado.' },
+    { afirmacao: 'Balanceamos mudando os índices das fórmulas.', verdadeiro: false, explicacao: 'Só os coeficientes mudam.' },
+  ],
+  pares: [{ termo: 'Reagentes', significado: 'substâncias que reagem' }, { termo: 'Produtos', significado: 'substâncias formadas' }, { termo: 'Coeficiente', significado: 'número que balanceia' }, { termo: 'mol', significado: 'unidade de quantidade de matéria' }],
+});
+
+const BIOLOGIA = montar({
+  curiosidade: 'O corpo humano tem trilhões de células de muitos tipos diferentes.', dica: 'Desenhe o que você vê no microscópio, com legenda.', atencao: 'Lâminas de vidro quebram: manuseie com cuidado e peça ajuda ao professor.',
+  intro: [{ titulo: 'O que todos os seres vivos têm em comum?', topicos: ['Uma bactéria, uma planta e você', 'O que há de parecido?', 'Qual é a menor parte que ainda está viva?'], destaque: 'A resposta está na célula.' }],
+  teoria: [
+    { titulo: 'Teoria celular', topicos: ['Todos os seres vivos são formados por células', 'A célula é a unidade básica da vida', 'Toda célula vem de outra célula'], destaque: 'Célula: unidade da vida.' },
+    { titulo: 'Procariontes e eucariontes', topicos: ['Procarioto: sem núcleo delimitado (bactérias)', 'Eucarioto: núcleo delimitado por membrana', 'Animais, plantas e fungos têm células eucariontes'], destaque: 'A diferença está no núcleo.' },
+  ],
+  aplic: [{ titulo: 'Experimento: células da cebola', enunciado: 'Pergunta: como são as células de uma cebola? Materiais: microscópio, lâmina, lamínula, película da cebola, água.', passos: ['Cuidado: o professor manuseia a lâmina de vidro', 'Retire uma película fina da cebola', 'Coloque na lâmina com uma gota de água', 'Observe no microscópio'], resposta: 'Veem-se células retangulares agrupadas, com o núcleo visível.' }],
+  prat: [{ titulo: 'Compare', enunciado: 'Cite uma diferença entre célula procariótica e eucariótica.', resposta: 'A procariótica não tem núcleo delimitado por membrana; a eucariótica tem.' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'A unidade básica da vida é:', ['o átomo', 'a célula', 'o órgão', 'o tecido', 'o sistema'], 'B', 'A célula é a unidade básica.'),
+    MULTIPLA(2, 'fácil', 'As bactérias possuem células:', ['procariontes', 'eucariontes', 'vegetais', 'animais', 'sem membrana'], 'A', 'Não têm núcleo delimitado.'),
+    MULTIPLA(3, 'médio', 'Qual estrutura delimita o núcleo da célula eucarionte?', ['membrana nuclear', 'parede celular', 'cloroplasto', 'ribossomo', 'vacúolo'], 'A', 'A membrana nuclear (carioteca).'),
+    MULTIPLA(4, 'médio', 'Qual dos seres abaixo tem células eucariontes?', ['bactérias', 'arqueas', 'animais', 'vírus', 'nenhum deles'], 'C', 'Animais são eucariontes.'),
+    DISCURSIVA(5, 'médio', 'Explique por que um vírus não é considerado formado por células.', 'Porque o vírus é acelular: não tem estrutura celular nem metabolismo próprio.', 'Vírus são acelulares.'),
+    DISCURSIVA(6, 'médio', 'Diferencie célula procariótica de eucariótica.', 'A procariótica não tem núcleo delimitado; a eucariótica tem.', 'O núcleo delimitado por membrana é a diferença.'),
+  ],
+  verificador: ['B', 'A', 'B', 'C', 'Porque é acelular: não é formado por células.', 'Procariótica sem núcleo delimitado; eucariótica com núcleo.'],
+  quiz: [
+    { pergunta: 'Quem tem núcleo delimitado?', alternativas: ['célula eucarionte', 'célula procarionte', 'nenhuma célula', 'vírus'], correta: 0, explicacao: 'É a eucarionte.' },
+    { pergunta: 'A teoria celular diz que:', alternativas: ['todo ser vivo é formado por células', 'só plantas têm células', 'células surgem do nada', 'vírus são células'], correta: 0, explicacao: 'Seres vivos são celulares.' },
+    { pergunta: 'Bactérias são:', alternativas: ['procariontes', 'eucariontes', 'vírus', 'fungos'], correta: 0, explicacao: 'Sem núcleo delimitado.' },
+    { pergunta: 'No experimento da cebola usamos:', alternativas: ['microscópio', 'telescópio', 'balança', 'termômetro'], correta: 0, explicacao: 'Para ver as células.' },
+  ],
+  vf: [
+    { afirmacao: 'Animais têm células eucariontes.', verdadeiro: true, explicacao: 'Têm núcleo delimitado.' },
+    { afirmacao: 'Vírus são formados por células.', verdadeiro: false, explicacao: 'São acelulares.' },
+    { afirmacao: 'Toda célula vem de outra célula.', verdadeiro: true, explicacao: 'Faz parte da teoria celular.' },
+  ],
+  pares: [{ termo: 'Procarionte', significado: 'sem núcleo delimitado' }, { termo: 'Eucarionte', significado: 'com núcleo delimitado' }, { termo: 'Carioteca', significado: 'membrana do núcleo' }, { termo: 'Célula', significado: 'unidade da vida' }],
+});
+
+const FILOSOFIA = montar({
+  curiosidade: 'Sócrates não deixou nada escrito: o que sabemos dele vem sobretudo dos diálogos de Platão.', dica: 'Ao ler um texto filosófico, anote a pergunta que o autor tenta responder.', atencao: 'Confira sempre a fonte de uma citação antes de usá-la.',
+  intro: [{ titulo: 'Uma pergunta que incomoda', topicos: ['O que é justiça?', 'Todo mundo usa a palavra, mas todos concordam sobre o que ela significa?', 'Como descobrir?'], destaque: 'Filosofar começa por perguntar.' }],
+  teoria: [
+    { titulo: 'O que é filosofar?', topicos: ['Questionar o que parece óbvio', 'Buscar razões e conceitos claros', 'Dialogar com outras ideias'], destaque: 'Filosofia é o exercício de pensar com cuidado.' },
+    { titulo: 'Sócrates e o diálogo', topicos: ['Viveu em Atenas, no século V a.C.', 'Fazia perguntas para examinar as ideias dos interlocutores', 'Não deixou textos escritos: conhecemos suas ideias pelos diálogos de Platão'], destaque: 'O método de Sócrates é o diálogo.' },
+  ],
+  aplic: [{ titulo: 'Leitura guiada', enunciado: 'Texto criado para a aula (paráfrase, sem aspas): Sócrates convida seus interlocutores a explicar o que entendem por justiça e mostra contradições nas respostas. O que ele busca com as perguntas?', passos: ['Identifique quem pergunta e quem responde', 'Observe o que as perguntas revelam', 'Pense no objetivo do diálogo'], resposta: 'Examinar as ideias e levar o interlocutor a pensar melhor.' }],
+  prat: [{ titulo: 'Debate', enunciado: 'É possível definir a justiça de uma vez por todas? Argumente.', resposta: 'Pontos esperados: diferentes concepções de justiça, exemplos e respeito aos argumentos dos colegas.' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'Sócrates viveu em qual cidade?', ['Atenas', 'Roma', 'Paris', 'Alexandria', 'Cairo'], 'A', 'Sócrates viveu em Atenas.'),
+    MULTIPLA(2, 'fácil', 'Sobre as ideias de Sócrates, é correto afirmar que:', ['conhecemos suas ideias sobretudo pelos diálogos de Platão', 'ele escreveu muitos livros', 'ele nunca dialogou', 'ele viveu no século XX', 'ele era cientista'], 'A', 'Ele não deixou textos escritos.'),
+    MULTIPLA(3, 'médio', 'O método socrático baseia-se principalmente em:', ['perguntas e diálogo', 'experimentos de laboratório', 'cálculos', 'leis divinas', 'obediência'], 'A', 'Examina ideias por meio de perguntas.'),
+    MULTIPLA(4, 'médio', 'Filosofar é, principalmente:', ['questionar e buscar razões', 'decorar frases', 'obedecer sem perguntar', 'copiar textos', 'evitar o debate'], 'A', 'Filosofar é questionar com razões.'),
+    DISCURSIVA(5, 'médio', 'Explique em que consiste o método de Sócrates.', 'Em fazer perguntas ao interlocutor para examinar suas ideias e levá-lo a pensar melhor.', 'Diálogo por perguntas.'),
+    DISCURSIVA(6, 'médio', 'Por que a pergunta "o que é justiça?" é uma pergunta filosófica?', 'Porque não tem resposta imediata e exige conceitos, razões e debate.', 'Exige reflexão conceitual.'),
+  ],
+  verificador: ['A', 'A', 'C', 'A', 'Fazer perguntas para examinar as ideias do interlocutor.', 'Porque exige reflexão e argumentos, não uma resposta pronta.'],
+  quiz: [
+    { pergunta: 'Sócrates viveu em:', alternativas: ['Atenas', 'Roma', 'Paris', 'Lisboa'], correta: 0, explicacao: 'Em Atenas.' },
+    { pergunta: 'Conhecemos as ideias de Sócrates pelos diálogos de:', alternativas: ['Platão', 'Newton', 'Marx', 'Kant'], correta: 0, explicacao: 'Platão registrou os diálogos.' },
+    { pergunta: 'Filosofar começa por:', alternativas: ['perguntar', 'decorar', 'obedecer', 'copiar'], correta: 0, explicacao: 'Pelo questionamento.' },
+    { pergunta: 'O método socrático usa:', alternativas: ['perguntas', 'ordens', 'provas', 'sorteios'], correta: 0, explicacao: 'O diálogo por perguntas.' },
+  ],
+  vf: [
+    { afirmacao: 'Sócrates escreveu vários livros.', verdadeiro: false, explicacao: 'Não deixou textos escritos.' },
+    { afirmacao: 'Filosofar é questionar o que parece óbvio.', verdadeiro: true, explicacao: 'É o ponto de partida.' },
+    { afirmacao: 'O diálogo é central no método de Sócrates.', verdadeiro: true, explicacao: 'Ele examinava as ideias dialogando.' },
+  ],
+  pares: [{ termo: 'Sócrates', significado: 'filósofo ateniense do diálogo' }, { termo: 'Platão', significado: 'registrou os diálogos' }, { termo: 'Atenas', significado: 'cidade de Sócrates' }, { termo: 'Conceito', significado: 'ideia definida com clareza' }],
+});
+
+const SOCIOLOGIA = montar({
+  curiosidade: 'Um mesmo gesto pode ter significados muito diferentes em culturas distintas.', dica: 'Ao analisar um caso, pergunte: quem, onde, quando e por quê?', atencao: 'Estudos de caso inventados para a aula não são dados reais: avise a turma.',
+  intro: [{ titulo: 'Você age igual em casa e na escola?', topicos: ['Como você fala com a família?', 'E com os professores?', 'Quem ensinou essas diferenças?'], destaque: 'Aprendemos a viver em sociedade.' }],
+  teoria: [
+    { titulo: 'Socialização', topicos: ['Processo pelo qual aprendemos normas e valores', 'Família, escola e mídia socializam', 'Primária (família) e secundária (escola, trabalho, mídia)'], destaque: 'Ninguém nasce sabendo como viver em sociedade.' },
+    { titulo: 'Cultura e etnocentrismo', topicos: ['Cultura: modos de viver, crenças e costumes de um grupo', 'Não há cultura melhor ou pior: há culturas diferentes', 'Etnocentrismo: julgar outras culturas pelos próprios valores'], destaque: 'Estranhar não é o mesmo que julgar.' },
+  ],
+  aplic: [{ titulo: 'Estudo de caso (fictício)', enunciado: 'Caso criado para a aula, sem dados reais: um estudante muda de cidade e estranha os costumes da nova turma. Como a socialização e a cultura ajudam a entender isso?', passos: ['Identifique os costumes que mudaram', 'Relacione com a socialização anterior do estudante', 'Evite julgar: descreva primeiro'], resposta: 'Ele foi socializado em outra cultura; entender isso evita o etnocentrismo.' }],
+  prat: [{ titulo: 'Debate', enunciado: 'Dê um exemplo do dia a dia em que o etnocentrismo aparece e como evitá-lo.', resposta: 'Pontos esperados: exemplo concreto e uma atitude de respeito às diferenças.' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'Socialização é:', ['o processo de aprender normas e valores da sociedade', 'um tipo de doença', 'uma lei', 'um esporte', 'um imposto'], 'A', 'É a aprendizagem social.'),
+    MULTIPLA(2, 'fácil', 'Etnocentrismo é:', ['julgar outras culturas pelos valores da própria', 'respeitar todas as culturas', 'estudar a economia', 'um tipo de governo', 'uma religião'], 'A', 'É julgar o outro pelos próprios valores.'),
+    MULTIPLA(3, 'médio', 'Qual é um agente de socialização?', ['a família', 'o clima', 'o relevo', 'a gravidade', 'a maré'], 'A', 'Família, escola e mídia socializam.'),
+    MULTIPLA(4, 'médio', 'Cultura é:', ['o conjunto de modos de viver, crenças e costumes de um grupo', 'só a arte erudita', 'só a escola', 'só a tecnologia', 'só a religião'], 'A', 'Abrange o modo de viver.'),
+    DISCURSIVA(5, 'médio', 'Dê um exemplo de etnocentrismo no cotidiano.', 'Achar estranha ou inferior a comida ou a roupa de outra cultura.', 'Julgar pelos próprios valores.'),
+    DISCURSIVA(6, 'difícil', 'Diferencie socialização primária de socialização secundária.', 'A primária ocorre na família, na infância; a secundária, na escola, no trabalho e na mídia.', 'Primária: família; secundária: outras instituições.'),
+  ],
+  verificador: ['A', 'A', 'C', 'A', 'Considerar inferior a comida de outro povo.', 'Primária: família; secundária: escola, trabalho e mídia.'],
+  quiz: [
+    { pergunta: 'A primeira socialização acontece na:', alternativas: ['família', 'empresa', 'igreja', 'rua'], correta: 0, explicacao: 'Começa na família.' },
+    { pergunta: 'Etnocentrismo é:', alternativas: ['julgar o outro pelos próprios valores', 'respeitar as diferenças', 'um esporte', 'uma lei'], correta: 0, explicacao: 'É o julgamento pelos próprios valores.' },
+    { pergunta: 'Cultura inclui:', alternativas: ['costumes e crenças', 'só música', 'só roupas', 'só comida'], correta: 0, explicacao: 'Modos de viver.' },
+    { pergunta: 'Qual é um agente de socialização?', alternativas: ['a escola', 'a chuva', 'o relevo', 'a lua'], correta: 0, explicacao: 'A escola socializa.' },
+  ],
+  vf: [
+    { afirmacao: 'Existe cultura superior às outras.', verdadeiro: false, explicacao: 'Há culturas diferentes.' },
+    { afirmacao: 'A mídia também socializa.', verdadeiro: true, explicacao: 'É um agente de socialização.' },
+    { afirmacao: 'Estranhar um costume é o mesmo que julgá-lo.', verdadeiro: false, explicacao: 'Podemos estranhar sem julgar.' },
+  ],
+  pares: [{ termo: 'Socialização', significado: 'aprendizagem de normas e valores' }, { termo: 'Etnocentrismo', significado: 'julgar o outro pelos próprios valores' }, { termo: 'Cultura', significado: 'modos de viver de um grupo' }, { termo: 'Agente', significado: 'família, escola, mídia' }],
+});
+
+const PROPOSTA = 'Proposta de redação (criada para a aula). Tema: "Desafios para a valorização da leitura no Brasil". Texto I: A leitura amplia o vocabulário e a capacidade de argumentar, mas muitas pessoas têm pouco acesso a livros. Texto II: Bibliotecas escolares e comunitárias ajudam a aproximar a leitura da vida cotidiana. Com base nos textos motivadores e em seus conhecimentos, redija um texto dissertativo-argumentativo.';
+const REDACAO = montar({
+  curiosidade: 'A redação do ENEM vale até 1000 pontos: cinco competências de 0 a 200 cada.', dica: 'Planeje o texto antes de escrever: tese, dois argumentos e a proposta de intervenção.', atencao: 'Repertório sem fonte confiável enfraquece o argumento: só use o que você sabe com certeza.',
+  intro: [{ titulo: 'Leitura da proposta', topicos: ['Tema: valorização da leitura no Brasil (proposta criada para a aula)', 'Texto I: a leitura amplia o vocabulário', 'Texto II: bibliotecas aproximam a leitura do cotidiano'], destaque: 'Identifique o tema e o recorte antes de escrever.' }],
+  teoria: [
+    { titulo: 'Estrutura do texto', topicos: ['Introdução: contexto e tese', 'Desenvolvimento: dois argumentos com repertório', 'Conclusão: proposta de intervenção'], destaque: 'Cada parágrafo tem uma função.' },
+    { titulo: 'As 5 competências do ENEM', topicos: ['C1: norma culta da língua', 'C2: tema, tipo textual e repertório', 'C3: argumentos e ponto de vista', 'C4: coesão', 'C5: proposta de intervenção e direitos humanos'], destaque: 'Cada competência vale de 0 a 200.' },
+  ],
+  aplic: [{ titulo: 'Analisando um parágrafo', enunciado: 'Parágrafo de exemplo criado para a aula: "A leitura é essencial para a cidadania. Contudo, o acesso a livros ainda é desigual. Por isso, ampliar bibliotecas escolares é necessário." Identifique a tese, o argumento e os conectivos.', passos: ['Tese: a leitura é essencial para a cidadania', 'Argumento: o acesso a livros é desigual', 'Conectivos: contudo, por isso'], resposta: 'Há tese, argumento e conectivos; falta repertório sociocultural para fortalecer o argumento.' }],
+  prat: [{ titulo: 'Revise com a rubrica', enunciado: 'Revise o texto de um colega marcando, para cada competência, um ponto forte e um a melhorar.', resposta: 'Critérios: C1 a C5 da rubrica do ENEM.' }],
+  questoes: [
+    MULTIPLA(1, 'fácil', 'A Competência 1 do ENEM avalia:', ['o domínio da modalidade escrita formal da língua portuguesa', 'a caligrafia', 'o número de parágrafos', 'a criatividade do título', 'o uso de gírias'], 'A', 'C1 é a norma culta.'),
+    MULTIPLA(2, 'fácil', 'A proposta de intervenção deve apresentar:', ['agente, ação, meio ou modo, finalidade e detalhamento', 'apenas uma crítica', 'uma pergunta', 'uma citação', 'um resumo dos textos'], 'A', 'São os elementos da Competência 5.'),
+    MULTIPLA(3, 'médio', 'Qual é a pontuação máxima de cada competência?', ['200 pontos', '100 pontos', '1000 pontos', '500 pontos', '250 pontos'], 'A', 'Cada competência vale até 200 pontos.'),
+    MULTIPLA(4, 'médio', 'O texto do ENEM deve respeitar:', ['os direitos humanos', 'apenas a opinião da banca', 'o gosto do corretor', 'a moda', 'nenhuma regra'], 'A', 'O desrespeito aos direitos humanos zera a Competência 5.'),
+    DISCURSIVA(5, 'difícil', PROPOSTA, 'x', 'x'),
+  ],
+  verificador: ['A', 'A', 'B', 'A', 'Texto dissertativo-argumentativo.'],
+  quiz: [
+    { pergunta: 'Quantas competências tem a redação do ENEM?', alternativas: ['5', '3', '10', '2'], correta: 0, explicacao: 'São cinco.' },
+    { pergunta: 'Cada competência vale até:', alternativas: ['200 pontos', '100 pontos', '50 pontos', '1000 pontos'], correta: 0, explicacao: 'Total de 1000.' },
+    { pergunta: 'A conclusão deve trazer:', alternativas: ['proposta de intervenção', 'um poema', 'uma pergunta sem resposta', 'a cópia dos textos'], correta: 0, explicacao: 'Competência 5.' },
+    { pergunta: 'Os conectivos ajudam na:', alternativas: ['coesão', 'ortografia', 'caligrafia', 'pontuação final'], correta: 0, explicacao: 'Competência 4.' },
+  ],
+  vf: [
+    { afirmacao: 'Copiar os textos motivadores é permitido.', verdadeiro: false, explicacao: 'A cópia não vale como texto próprio.' },
+    { afirmacao: 'A proposta de intervenção precisa respeitar os direitos humanos.', verdadeiro: true, explicacao: 'É exigência da Competência 5.' },
+    { afirmacao: 'O texto deve ser dissertativo-argumentativo.', verdadeiro: true, explicacao: 'É o tipo textual pedido.' },
+  ],
+  pares: [{ termo: 'C1', significado: 'norma culta' }, { termo: 'C2', significado: 'tema, tipo textual e repertório' }, { termo: 'C4', significado: 'coesão' }, { termo: 'C5', significado: 'proposta de intervenção' }],
+});
+
+const BANCO = { ciencias: CIENCIAS, lingua_portuguesa: PORTUGUES, historia: HISTORIA, geografia: GEOGRAFIA, lingua_inglesa: INGLES, arte: ARTE, educacao_fisica: EDUCACAO_FISICA, fisica: FISICA, quimica: QUIMICA, biologia: BIOLOGIA, filosofia: FILOSOFIA, sociologia: SOCIOLOGIA, redacao: REDACAO };
 
 export const materiaTemExemplo = (materia) => Boolean(BANCO[materia]);
 

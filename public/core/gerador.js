@@ -20,7 +20,7 @@ import { validarArtigoSecao, validarVisualizacoes, validarJogos } from './intera
 import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
 import {
   compararGrandezas, validarQuestoesDaMateria, nomeDoValidador, garantirSegurancaNosSlides, garantirSegurancaNoPlano,
-  marcarDatasNosSlides, avisosDoPlano,
+  marcarDatasNosSlides, avisosDoPlano, marcarEquacoesNosSlides, prepararRedacao, NATUREZA,
 } from './validadores.js?v=__VERSAO__';
 import {
   IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
@@ -110,7 +110,7 @@ export async function gerarPlano(llm, entrada, visao, extras = {}) {
   const { dados, provedor } = await llm.gerarJSON({ ...promptPlano(entrada, visao, { ...extras, bncc: candidatas }), tarefa: 'plano', perfil: 'texto' });
   if (!Array.isArray(dados.etapas) || !dados.etapas.length) throw new Error('Plano gerado sem etapas.');
   dados.habilidades_bncc = conferirBncc([...(entrada.habilidades || []).map((codigo) => ({ codigo })), ...(dados.habilidades_bncc || [])], lista);
-  const plano = materiaDe(entrada) === 'ciencias' ? garantirSegurancaNoPlano(dados) : dados;
+  const plano = NATUREZA.includes(materiaDe(entrada)) ? garantirSegurancaNoPlano(dados) : dados;
   const avisos = avisosDoPlano(materiaDe(entrada), plano, visao);
   if (avisos.length) plano.avisos = avisos; // aparecem no topo do plano: o professor confere antes de usar
   return { plano, provedor };
@@ -158,8 +158,9 @@ export async function formatarSlides(llm, entrada, secao, material) {
   });
   let slides = normalizarSlidesDaSecao(secao, dados.slides);
   if (slides.length === 0) throw new Error('Nenhum slide gerado para esta parte.');
-  if (materiaDe(entrada) === 'ciencias') slides = garantirSegurancaNosSlides(slides);
-  if (['historia', 'geografia', 'arte'].includes(materiaDe(entrada))) slides = marcarDatasNosSlides(slides);
+  if (NATUREZA.includes(materiaDe(entrada))) slides = garantirSegurancaNosSlides(slides);
+  if (['historia', 'geografia', 'arte', 'filosofia', 'sociologia'].includes(materiaDe(entrada))) slides = marcarDatasNosSlides(slides);
+  if (materiaDe(entrada) === 'quimica') slides = marcarEquacoesNosSlides(slides);
   return { slides, provedor };
 }
 
@@ -184,7 +185,9 @@ export function montarProva(questoes, plano, entrada) {
     titulo: `Avaliação: ${plano?.titulo || entrada.assunto}`,
     instrucoes: materiaDe(entrada) === MATERIA_PADRAO
       ? 'Leia com atenção. Nas questões discursivas, mostre os cálculos.'
-      : 'Leia com atenção. Nas questões discursivas, justifique a resposta com suas palavras.',
+      : materiaDe(entrada) === 'redacao'
+        ? 'Leia com atenção. Na proposta de redação, escreva um texto dissertativo-argumentativo de 8 a 30 linhas, em folha própria.'
+        : 'Leia com atenção. Nas questões discursivas, justifique a resposta com suas palavras.',
     questoes: lista,
   };
 }
@@ -218,7 +221,11 @@ export async function gerarProva(llm, entrada, plano, visao) {
   return { prova: { ...prova, questoes }, verificacao, provedor: objetivas.provedor };
 }
 
-async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } = {}) {
+async function verificarGabarito(llm, todas, { compararSimbolico, entrada } = {}) {
+  // Redação: a proposta é corrigida pela rubrica do ENEM (por código), não por uma segunda resolução
+  if (materiaDe(entrada) === 'redacao') prepararRedacao(todas);
+  const questoes = todas.filter((q) => !q.proposta);
+  if (!questoes.length) return { concluida: true, provedor: 'rubrica', revisar: [], metodo: 'rubrica', validador: nomeDoValidador('redacao') };
   const { dados, provedor } = await llm.gerarJSON({
     ...promptResolver(questoes, entrada),
     tarefa: 'resolver',
@@ -246,7 +253,7 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
   // 1º: comparação exata. Ciências: grandezas com unidade (36 km/h = 10 m/s). Matemática: SymPy.
   let metodo = 'ia';
   const materia = materiaDe(entrada);
-  if (materia === 'ciencias') {
+  if (NATUREZA.includes(materia) && materiaPorId(materia).exatas) {
     for (const d of discursivas) {
       const veredito = compararGrandezas(d.resposta_a, d.resposta_b);
       if (typeof veredito === 'boolean') {
@@ -255,16 +262,20 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
         metodo = 'unidades+ia';
       }
     }
-  } else if (discursivas.length && compararSimbolico && materia === MATERIA_PADRAO) {
+  }
+  const restantes = discursivas.filter((d) => !d.resolvida);
+  if (restantes.length && compararSimbolico && ['matematica', 'fisica', 'quimica'].includes(materia)) {
     try {
-      const veredictos = await compararSimbolico(discursivas.map((d) => ({ a: d.resposta_a, b: d.resposta_b })));
-      discursivas.forEach((d, i) => {
+      const veredictos = await compararSimbolico(restantes.map((d) => ({ a: d.resposta_a, b: d.resposta_b })));
+      let resolvidas = 0;
+      restantes.forEach((d, i) => {
         if (typeof veredictos?.[i] === 'boolean') {
           questoes.find((x) => x.numero === d.numero).verificacao.confere = veredictos[i];
           d.resolvida = true;
+          resolvidas += 1;
         }
       });
-      if (discursivas.some((d) => d.resolvida)) metodo = 'sympy+ia';
+      if (resolvidas) metodo = 'sympy+ia';
     } catch (erro) {
       console.warn('[prova] comparação simbólica indisponível:', erro.message);
     }
@@ -285,9 +296,9 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
   }
 
   // validador próprio da matéria (estrutura, unidades, texto-base...): alerta = questão em "revisar"
-  if (materia !== MATERIA_PADRAO) validarQuestoesDaMateria(materia, questoes);
+  if (materia !== MATERIA_PADRAO) validarQuestoesDaMateria(materia, todas);
 
-  const revisar = questoes.filter((q) => q.verificacao.confere !== true).map((q) => q.numero);
+  const revisar = todas.filter((q) => q.verificacao.confere !== true).map((q) => q.numero);
   return { concluida: true, provedor, revisar, metodo, validador: materia === MATERIA_PADRAO ? 'SymPy' : nomeDoValidador(materia) };
 }
 
@@ -424,7 +435,7 @@ export async function regerarSlide(llm, entrada, slide, material, pedido) {
   });
   let [novo] = normalizarSlidesDaSecao(slide.secao, [{ ...dados.slide, tipo: slide.tipo }]);
   if (!novo) throw new Error('A IA não devolveu um slide válido.');
-  if (materiaDe(entrada) === 'ciencias') [novo] = garantirSegurancaNosSlides([novo]);
+  if (NATUREZA.includes(materiaDe(entrada))) [novo] = garantirSegurancaNosSlides([novo]);
   return { slide: novo, provedor };
 }
 

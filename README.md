@@ -126,7 +126,7 @@ test/                    testes de unidade, integração e SymPy
 
 - Conteúdo gerado por IA: revise antes de usar em sala. A conferência do gabarito reduz, mas não elimina, erros.
 - As habilidades da BNCC usam o texto oficial do documento do MEC (http://basenacionalcomum.mec.gov.br/), extraído por `scripts/bncc-extrair.py`.
-- Matemática e todas as matérias do Fundamental 2 geram plano, slides, avaliação com gabarito conferido e aula interativa; Física, Química, Biologia, Filosofia, Sociologia e Redação, por enquanto, só o plano de aula e o planejamento do bimestre.
+- As 14 matérias (Fundamental 2 e Ensino Médio) geram plano, slides, avaliação com gabarito conferido e aula interativa. Na Redação, o gabarito é a rubrica do ENEM.
 - Fórmulas, PowerPoint e QR Code dependem de bibliotecas da CDN jsDelivr; sem acesso a ela, esses recursos não carregam.
 
 ## Licença
