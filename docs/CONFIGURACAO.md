@@ -11,7 +11,7 @@ Tempo estimado: 20 a 30 minutos. Faça na ordem.
    1. [`supabase/migrations/20261124000000_proff.sql`](../supabase/migrations/20261124000000_proff.sql)
    2. [`supabase/migrations/20261125000000_planejamento_detalhado.sql`](../supabase/migrations/20261125000000_planejamento_detalhado.sql)
    3. [`supabase/migrations/20261211000000_materias.sql`](../supabase/migrations/20261211000000_materias.sql)
-   4. [`supabase/migrations/20261211000001_bncc_completa.sql`](../supabase/migrations/20261211000001_bncc_completa.sql) (arquivo grande: 883 habilidades)
+   4. [`supabase/migrations/20261211000001_bncc_completa.sql`](../supabase/migrations/20261211000001_bncc_completa.sql) (arquivo grande: 883 habilidades, 268 KB; o navegador corta a colagem de um texto desse tamanho, principalmente no celular. Se aparecer `unterminated quoted string`, rode no lugar dele as 12 partes de [`supabase/bncc-em-partes/`](../supabase/bncc-em-partes/), uma colagem por parte)
    - Em cada um deve aparecer **Success**.
    - Confira em **Table Editor**: devem existir as tabelas `aulas`, `turmas`, `tarefas`, `questoes`, `materias` (14 linhas), `bncc` (883 linhas) e outras.
    - Os arquivos podem ser rodados de novo sem problema (não apagam dados).

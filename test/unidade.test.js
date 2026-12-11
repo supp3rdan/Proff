@@ -632,3 +632,28 @@ test('planejamento anual: 4 bimestres, BNCC conferida sem repetição e document
   assert.ok(xml.includes('EF07HI06'));
   assert.ok(!xml.includes('SEQUÊNCIA DE AULAS'), 'o anual não tem a tabela de aulas');
 });
+
+test('BNCC em partes pequenas (para colar no SQL Editor pelo celular) tem as mesmas 883 habilidades da migration', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, readdirSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const pasta = mkdtempSync(join(tmpdir(), 'bncc-'));
+  execFileSync('node', ['scripts/bncc-sql.js', '--max-bytes=22000', `--saida=${pasta}`], { cwd: join(import.meta.dirname, '..') });
+  const arquivos = readdirSync(pasta).sort();
+  assert.ok(arquivos.length >= 8 && arquivos.length <= 20, `${arquivos.length} partes`);
+  const codigos = [];
+  for (const nome of arquivos) {
+    const sql = readFileSync(join(pasta, nome), 'utf8');
+    assert.ok(Buffer.byteLength(sql) < 28000, `${nome} cabe na colagem (o editor corta perto de 32 mil caracteres)`);
+    assert.match(sql, /on conflict \(codigo\) do update set[\s\S]*;\n$/, `${nome} é um comando completo`);
+    codigos.push(...[...sql.matchAll(/^  \('(E[A-Z0-9]+)'/gm)].map((m) => m[1]));
+  }
+  const inteiro = [...readFileSync(join(import.meta.dirname, '..', 'supabase/migrations/20261211000001_bncc_completa.sql'), 'utf8').matchAll(/^  \('(E[A-Z0-9]+)'/gm)].map((m) => m[1]);
+  assert.equal(codigos.length, 883);
+  assert.deepEqual(codigos, inteiro, 'mesma ordem e mesmos códigos');
+  // o repositório guarda as partes geradas (supabase/bncc-em-partes): conferir que não ficaram para trás
+  const guardadas = readdirSync(join(import.meta.dirname, '..', 'supabase/bncc-em-partes')).sort();
+  assert.deepEqual(guardadas, arquivos, 'gere de novo: node scripts/bncc-sql.js --max-bytes=22000');
+  for (const nome of arquivos) assert.equal(readFileSync(join(import.meta.dirname, '..', 'supabase/bncc-em-partes', nome), 'utf8'), readFileSync(join(pasta, nome), 'utf8'), `${nome} desatualizada`);
+});

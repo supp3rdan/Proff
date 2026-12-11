@@ -44,7 +44,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) → `20261212000000_uso_diario_manaus.sql` (`registrar_uso` no dia de Manaus) |
 | Catálogo: etapas (6–9 EF, 1–3 EM), 14 matérias, `parteDisponivel`, `rotuloSerie` | `public/core/catalogo.js` (espelho: tabela `materias`, teste compara) |
 | BNCC oficial: 883 habilidades (texto MEC) / consulta `habilidadesDe`, `relevantes`, `infoDoCodigo` | `public/core/bncc-dados.js` (gerado por `scripts/bncc-extrair.py`) / `public/core/bncc.js` (só servidor e testes; navegador usa `GET /v1/bncc`) |
-| SQL da BNCC (espelho, teste compara) | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql` |
+| SQL da BNCC (espelho, teste compara); em 12 partes ≤23 KB para colar no SQL Editor | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql`; `node scripts/bncc-sql.js --max-bytes=22000` → `supabase/bncc-em-partes/` (teste compara) |
 | Regras, roteiro e campos da visão por matéria; assuntos sugeridos | `public/core/prompt-base.js`; `public/core/assuntos.js` |
 | Provedores/modelos, fallback, `corrigirChaves`, mock | `public/core/llm.js`, `public/core/mock.js` |
 | Prompts (`regras(entrada)` por matéria, marca `[materia:id]` p/ mock), níveis | `public/core/prompts.js` |
@@ -123,6 +123,7 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | `\u0300-\u036f` virou caractere literal ao escrever arquivo | ferramenta de escrita interpreta escapes | depois de escrever, procurar U+0300–036F/U+2028/U+200B no repo |
 | Coluna `sequencias.detalhes` ausente em banco antigo | migration nova não rodada | `ErroBancoDesatualizado` (503 com instrução); criação de sequência continua sem a coluna |
 | Limite diário virava às 21h de Manaus | `current_date` em UTC no `registrar_uso` | dia de `America/Manaus` (migration `20261212…` e `diaDeHoje`) |
+| `unterminated quoted string` ao colar a BNCC no SQL Editor | colagem de 268 KB cortada pelo navegador (~32 mil caracteres) | rodar as partes de `supabase/bncc-em-partes/`; migration grande nova → gerar também em partes |
 | Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
 
 **Armadilhas**
