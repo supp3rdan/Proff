@@ -1,6 +1,6 @@
 # Proff
 
-Gerador de plano de aula, slides e prova com gabarito conferido para Matemática do Ensino Médio, com IA gratuita, BNCC e exportação para PowerPoint.
+Gerador de plano de aula, slides e prova com gabarito conferido, do 6º ano do Ensino Fundamental à 3ª série do Ensino Médio, com IA gratuita, BNCC oficial e exportação para PowerPoint.
 
 🌐 **Produção:** [proff-math.vercel.app](https://proff-math.vercel.app/) · apresentação: [proff-math.vercel.app/conheca](https://proff-math.vercel.app/conheca/)
 
@@ -16,9 +16,18 @@ Prints capturados no modo de demonstração (`npm run demo`), que roda sem Supab
 
 ## Problema que resolve
 
-Preparar uma aula completa (plano, slides, prova com gabarito e atividade para os alunos) toma horas do professor. No Proff, o professor escolhe a **série**, o **assunto** e o **nível da turma**. O sistema gera cada parte em separado, para ser revisada: o plano segue um roteiro fixo e cita habilidades da BNCC, a prova tem o gabarito conferido por um segundo modelo e pelo SymPy, e a aula interativa vira um link que os alunos abrem no celular, com os resultados chegando ao professor.
+Preparar uma aula completa (plano, slides, prova com gabarito e atividade para os alunos) toma horas do professor. No Proff, o professor escolhe a **etapa**, a **série**, a **matéria**, até 3 **habilidades da BNCC** (texto oficial do MEC), o **assunto** e o **nível da turma**. O sistema gera cada parte em separado, para ser revisada: o plano segue um roteiro fixo e cita habilidades da BNCC, a prova tem o gabarito conferido por um segundo modelo e pelo SymPy, e a aula interativa vira um link que os alunos abrem no celular, com os resultados chegando ao professor.
 
 Principais funções: biblioteca de aulas com turma e bimestre · editor com "refazer slide" e "trocar questão" · exportação para PowerPoint · provas A e B · banco de questões · planejamento do bimestre com BNCC, objetivos e conteúdos, baixado em Word (.docx) · versões de reforço, avançado e inclusão (DUA) · link, QR Code, Google Classroom e WhatsApp · painel de desempenho por turma · comunidade de professores.
+
+## Matérias
+
+| Etapa | Matérias |
+|---|---|
+| Ensino Fundamental, anos finais (6º ao 9º ano) | Língua Portuguesa, Matemática, Ciências, História, Geografia, Língua Inglesa, Arte, Educação Física |
+| Ensino Médio (1ª a 3ª série) | Língua Portuguesa e Literatura, Redação, Matemática, Física, Química, Biologia, História, Geografia, Filosofia, Sociologia, Língua Inglesa, Arte, Educação Física |
+
+Cada matéria tem prompt-base, roteiro de aula, assuntos sugeridos e habilidades BNCC próprios (`public/core/catalogo.js`, `prompt-base.js`, `bncc-dados.js`). Matemática tem todas as partes (plano, slides, prova conferida com SymPy e aula interativa). Nas outras matérias, o **plano de aula** e o **planejamento do bimestre** já funcionam; slides, avaliação e aula interativa aparecem como "em breve" até o validador de cada matéria ficar pronto.
 
 ## Stack
 
@@ -30,7 +39,8 @@ Principais funções: biblioteca de aulas com turma e bimestre · editor com "re
 | Banco e login | **Supabase** (Postgres com RLS, Auth, Realtime) |
 | IA | Groq, Gemini e OpenRouter, com troca automática de provedor e modelo |
 | Testes | `node:test` e `unittest` (Python); CI no GitHub Actions |
-| Pacotes | npm (`@supabase/supabase-js`, `@vercel/functions`; `docx` só nos testes) e pip (`sympy`) |
+| Validação no servidor | Zod 4 (`lib/validacao.js`) |
+| Pacotes | npm (`@supabase/supabase-js`, `@vercel/functions`, `zod`; `docx` só nos testes) e pip (`sympy`) |
 
 ## Pré-requisitos
 
@@ -99,10 +109,11 @@ python3 -m unittest discover -s test -p 'test_*.py'   # SymPy
 ```
 api/r.js                 todas as rotas da API (uma função na Vercel)
 api/sympy_comparar.py    comparação exata de respostas (Python + SymPy)
-lib/                     servidor: dados (db.js), IA (ia.js), fila (tarefas.js), HTTP, BNCC, resultados
-supabase/migrations/     banco: tabelas, RLS, funções, tempo real e BNCC
+lib/                     servidor: dados (db.js), IA (ia.js), fila (tarefas.js), validação (validacao.js, Zod), HTTP, resultados
+supabase/migrations/     banco: tabelas, RLS, funções, tempo real, matérias e BNCC completa
+scripts/                 build, extração da BNCC oficial (bncc-extrair.py) e SQL da BNCC (bncc-sql.js)
 public/app.js, public/js/  aplicativo do professor
-public/core/             núcleo compartilhado navegador/servidor: prompts, IA, validação, LaTeX, provas A/B
+public/core/             núcleo compartilhado navegador/servidor: catálogo de matérias, BNCC, prompts, IA, validação, LaTeX, provas A/B
 public/interativa/       página da aula interativa
 public/pptx*.js, slides* slides e exportação para PowerPoint
 public/conheca/          página de apresentação (feita com a taste-skill, licença MIT)
@@ -114,7 +125,8 @@ test/                    testes de unidade, integração e SymPy
 ## Limitações
 
 - Conteúdo gerado por IA: revise antes de usar em sala. A conferência do gabarito reduz, mas não elimina, erros.
-- O resumo das habilidades da BNCC é curto; o texto oficial está em http://basenacionalcomum.mec.gov.br/.
+- As habilidades da BNCC usam o texto oficial do documento do MEC (http://basenacionalcomum.mec.gov.br/), extraído por `scripts/bncc-extrair.py`.
+- Fora da Matemática, por enquanto só o plano de aula e o planejamento do bimestre são gerados.
 - Fórmulas, PowerPoint e QR Code dependem de bibliotecas da CDN jsDelivr; sem acesso a ela, esses recursos não carregam.
 
 ## Licença

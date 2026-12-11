@@ -1,6 +1,6 @@
 # CLAUDE.md — Proff
 
-Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interativa de Matemática (Ensino Médio). Produção: https://proff-math.vercel.app (Vercel + Supabase). Idioma do código, UI e commits: **pt-BR**.
+Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interativa, 6º ano EF à 3ª série EM, 14 matérias (Matemática completa; demais só plano/planejamento até ter validador). Produção: https://proff-math.vercel.app (Vercel + Supabase). Idioma do código, UI e commits: **pt-BR**.
 
 ## 1. Stack e comandos
 
@@ -8,7 +8,7 @@ Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interat
 |---|---|
 | Runtime | Node ≥20 (CI: 22), ESM (`"type": "module"`), JS puro — sem framework, sem bundler, sem TypeScript |
 | Python | 3.12 (CI), só `api/sympy_comparar.py`; dep única `sympy==1.14.0` |
-| Deps npm | `@supabase/supabase-js` ^2, `@vercel/functions` ^2 (só servidor); dev: `docx` **9.8.1** (só testes; mesma versão da CDN em `listas.js`) |
+| Deps npm | `@supabase/supabase-js` ^2, `@vercel/functions` ^2, `zod` ^4 (só servidor, `lib/validacao.js`); dev: `docx` **9.8.1** (só testes; mesma versão da CDN em `listas.js`) |
 | Front (CDN) | supabase-js@2 ESM, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1 (sob demanda), MathJax, Reveal.js, qrcode |
 | Pacotes | npm (`package-lock.json`) + pip (`requirements.txt`) |
 | IA | Groq (Llama 3.3 texto / gpt-oss matemática), Gemini, OpenRouter — APIs grátis, chaves só no servidor |
@@ -39,12 +39,16 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Cliente IA servidor: cache sha256, limite diário, saúde dos provedores, retry | `lib/ia.js` |
 | Fila/etapas, worker, retomada, chamada ao SymPy | `lib/tarefas.js` |
 | HTTP util (corpo ≤800 KB, token, HTML) | `lib/http.js` |
-| BNCC (43 EM13MAT) — espelho do SQL | `lib/bncc.js` |
+| Validação Zod das entradas (aula, turma, sequência, `GET bncc`) → `ErroEntrada` | `lib/validacao.js` |
 | Painel de resultados | `lib/resultados.js` |
-| Schema, RLS, RPCs, realtime, seed BNCC (idempotente) | `supabase/migrations/20261124000000_proff.sql`; projeto antigo também roda `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) |
+| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) |
+| Catálogo: etapas (6–9 EF, 1–3 EM), 14 matérias, `parteDisponivel`, `rotuloSerie` | `public/core/catalogo.js` (espelho: tabela `materias`, teste compara) |
+| BNCC oficial: 883 habilidades (texto MEC) / consulta `habilidadesDe`, `relevantes`, `infoDoCodigo` | `public/core/bncc-dados.js` (gerado por `scripts/bncc-extrair.py`) / `public/core/bncc.js` (só servidor e testes; navegador usa `GET /v1/bncc`) |
+| SQL da BNCC (espelho, teste compara) | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql` |
+| Regras, roteiro e campos da visão por matéria; assuntos sugeridos | `public/core/prompt-base.js`; `public/core/assuntos.js` |
 | Provedores/modelos, fallback, `corrigirChaves`, mock | `public/core/llm.js`, `public/core/mock.js` |
-| Prompts, níveis (regular/reforço/avançado/inclusão) | `public/core/prompts.js` |
-| Geração/validação (`validarEntrada`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
+| Prompts (`regras(entrada)` por matéria, marca `[materia:id]` p/ mock), níveis | `public/core/prompts.js` |
+| Geração/validação (`validarEntrada`, `entradaDaAula`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
 | Estrutura de seções da aula | `public/core/estrutura.js` |
 | Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |
 | LaTeX sem `$` → delimitado | `public/core/latex.js` |
@@ -60,7 +64,9 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
 | Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py` |
 
-Bimestre: `POST sequencias` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial), objetivos, conteúdos, competências, avaliação.
+Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`.
+
+Bimestre: `POST sequencias` `{etapa, serie, materia, …}` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial da matéria/série), objetivos, conteúdos, competências (+`area_competencias`, `competencias_especificas_texto` oficial no EM), avaliação.
 
 Rotas sem login: `status`, `login-demo` (só memória), `bncc`, `publica/:slug` (+`/resultado`), `worker` (segredo). Página do aluno: `/a/:slug`.
 
@@ -76,7 +82,9 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 - DOM só por `el()`/`textContent`; **nunca `innerHTML`**. JSON embutido em HTML via `jsonSeguro`.
 - Todo import/link em `public/` leva `?v=__VERSAO__` (exceto `public/conheca/`).
 - LaTeX: prompts pedem `$…$`/`$$…$$` e barra invertida dobrada no JSON; render protege `R$` antes do KaTeX.
-- Migration idempotente (`if not exists`, `create or replace`); `lib/bncc.js` muda junto com o SQL (teste compara).
+- Migration idempotente (`if not exists`, `create or replace`, `drop constraint if exists` + `add`); BNCC/matérias mudam no código e o SQL é regenerado (teste compara).
+- Matéria nova ou parte liberada: prompt-base + validador próprio **antes** de incluir a parte em `MATERIAS[].partes`. Nunca inventar código BNCC: só `bncc-dados.js`.
+- Aula/questão sem `materia` (antiga) = Matemática; etapa sai da série (`etapaDaSerie`).
 - Acessibilidade mínima: texto ≥7:1 (`--suave #465260`; laranja de texto `--laranja-texto`), `:focus-visible` visível, campos com `<label>` visível, alvos ≥44 px no celular.
 
 **Proibido**
@@ -120,6 +128,9 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 - `/conheca` precisa da barra final (caminhos relativos): redirect em `vercel.json` e em `server.js`.
 - Rolagem suave faz verificadores de foco falharem; só com `prefers-reduced-motion: no-preference`.
 - Teste e2e de navegador (`e2e_vercel.py`) **não está no repositório**.
+- `elemento.append(null)` escreve "null": com itens opcionais use `anexar()` (`ui.js`).
+- Grade com `max-height` + item com `min-height` encolhe linhas (texto sobreposto): `grid-auto-rows: max-content`.
+- Playwright: `<label>` envolve o `<select>`, então `getByLabel(…, {exact:true})` não casa; localizar por `label.campo:has(> span:text-is("…"))`.
 
 ## 5. Manutenção deste arquivo
 

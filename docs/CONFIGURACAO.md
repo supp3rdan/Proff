@@ -7,10 +7,14 @@ Tempo estimado: 20 a 30 minutos. Faça na ordem.
 1. Entre em https://supabase.com/dashboard e clique em **New project**.
    - Nome: `proff` · Região: **South America (São Paulo)** · crie uma senha do banco e guarde.
 2. Quando o projeto terminar de criar, abra **SQL Editor → New query**.
-3. Copie todo o conteúdo do arquivo [`supabase/migrations/20261124000000_proff.sql`](../supabase/migrations/20261124000000_proff.sql), cole e clique em **Run**.
-   - Deve aparecer **Success. No rows returned**.
-   - Confira em **Table Editor**: devem existir as tabelas `aulas`, `turmas`, `tarefas`, `questoes`, `bncc` (com 43 linhas) e outras.
-   - O arquivo pode ser rodado de novo sem problema (não apaga dados).
+3. Rode, **um de cada vez e nesta ordem**, o conteúdo destes arquivos (copie, cole e clique em **Run**):
+   1. [`supabase/migrations/20261124000000_proff.sql`](../supabase/migrations/20261124000000_proff.sql)
+   2. [`supabase/migrations/20261125000000_planejamento_detalhado.sql`](../supabase/migrations/20261125000000_planejamento_detalhado.sql)
+   3. [`supabase/migrations/20261211000000_materias.sql`](../supabase/migrations/20261211000000_materias.sql)
+   4. [`supabase/migrations/20261211000001_bncc_completa.sql`](../supabase/migrations/20261211000001_bncc_completa.sql) (arquivo grande: 883 habilidades)
+   - Em cada um deve aparecer **Success**.
+   - Confira em **Table Editor**: devem existir as tabelas `aulas`, `turmas`, `tarefas`, `questoes`, `materias` (14 linhas), `bncc` (883 linhas) e outras.
+   - Os arquivos podem ser rodados de novo sem problema (não apagam dados).
 4. **Authentication → Sign In / Providers → Email**: deixe ligado. "Confirm email" pode ficar ligado (o professor confirma o cadastro pelo e-mail).
 5. **Project Settings → API Keys** (ou **API**): copie para usar na Vercel:
    - **Project URL** → `SUPABASE_URL`
@@ -76,9 +80,12 @@ Se algo falhar, veja em **Vercel → Deployments → (deploy) → Logs** e me ma
 - O Supabase grátis envia poucos e-mails por hora. Com muitos professores se cadastrando, configure um SMTP próprio em **Authentication → Emails → SMTP Settings**.
 - Projetos grátis do Supabase podem ser pausados após um período sem uso; basta reativar no painel.
 
-## Atualizar o banco (projetos criados antes de 25/11/2026)
+## Atualizar o banco de um projeto que já existe
 
-Para o planejamento detalhado do bimestre e o download em .docx: **SQL Editor → New query**, cole o conteúdo de [`supabase/migrations/20261125000000_planejamento_detalhado.sql`](../supabase/migrations/20261125000000_planejamento_detalhado.sql) e clique em **Run**. Pode ser rodado mais de uma vez.
+- Criado antes de 25/11/2026 (planejamento detalhado e .docx): rode [`20261125000000_planejamento_detalhado.sql`](../supabase/migrations/20261125000000_planejamento_detalhado.sql).
+- Criado antes de 11/12/2026 (todas as matérias, 6º ano ao Ensino Médio): rode [`20261211000000_materias.sql`](../supabase/migrations/20261211000000_materias.sql) e depois [`20261211000001_bncc_completa.sql`](../supabase/migrations/20261211000001_bncc_completa.sql). As aulas, turmas, sequências e questões que já existem passam a ser de Matemática, na etapa da série.
+
+Em todos os casos: **SQL Editor → New query**, cole o conteúdo, **Run**. Podem ser rodados mais de uma vez. Sem eles, o app avisa "O banco de dados precisa ser atualizado" com o nome do arquivo.
 
 ## Login com e-mail e senha
 

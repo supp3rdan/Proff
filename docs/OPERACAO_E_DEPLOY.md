@@ -34,7 +34,8 @@ flowchart LR
 | Funções | `api/r.js` (Node, `maxDuration` 300 s, inclui `public/core/**`, `public/interativa/**`, `lib/**`); `api/sympy_comparar.py` (Python, 30 s, `requirements.txt`) | API e conferência simbólica |
 | Reescritas | `/v1/:rota*` → `/api/r?rota=:rota*`; `/a/:slug` → `/api/r?rota=publica/:slug` | Endereços curtos da API e da aula do aluno |
 | Redirecionamento | `/conheca` → `/conheca/` (permanente) | Caminhos relativos da apresentação |
-| Banco | `supabase/migrations/20261124000000_proff.sql` (projeto novo) e `20261125000000_planejamento_detalhado.sql` (projeto criado antes de 25/11/2026) | Rodados à mão no SQL Editor do Supabase; podem ser rodados de novo |
+| Banco | `supabase/migrations/`, nesta ordem: `20261124000000_proff.sql`, `20261125000000_planejamento_detalhado.sql`, `20261211000000_materias.sql` (matérias, etapa/matéria/habilidades em aulas, turmas, sequências e questões) e `20261211000001_bncc_completa.sql` (883 habilidades com texto oficial) | Rodados à mão no SQL Editor do Supabase; todos podem ser rodados de novo. Dados antigos viram Matemática na etapa da série |
+| BNCC | `scripts/bncc-extrair.py` → `public/core/bncc-dados.js`; `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql` | Só quando a BNCC oficial mudar; o teste "BNCC e matérias do código são as mesmas do SQL" acusa diferença |
 
 **Containerização:** não há. O projeto não tem Dockerfile nem docker-compose; o ambiente de execução é o da Vercel (funções serverless) e, localmente, `node server.js`.
 
@@ -111,4 +112,6 @@ Limpeza opcional comentada no fim da migration: apagar `eventos_ia` e `cache_ia`
 | Link do aluno pede login da Vercel | Proteção de previews | Usar o link de produção |
 | Projeto do Supabase pausado | Inatividade no plano gratuito | Reativar no painel do Supabase |
 | "O banco de dados precisa ser atualizado" no bimestre | Coluna `sequencias.detalhes` não existe | Rodar `supabase/migrations/20261125000000_planejamento_detalhado.sql` no SQL Editor |
+| "O banco de dados precisa ser atualizado: rode …20261211000000_materias.sql" | Colunas `etapa`, `materia`, `materias` ou `habilidades` (ou a tabela `materias`) não existem | Rodar `20261211000000_materias.sql` e depois `20261211000001_bncc_completa.sql` no SQL Editor |
+| Slides, avaliação ou interativa "em breve" | A matéria ainda não tem validador próprio (só o plano está liberado) | Comportamento esperado; Matemática tem todas as partes |
 | "Não foi possível carregar o gerador de .docx" | CDN jsDelivr bloqueada | Conferir a rede; o arquivo vem de `cdn.jsdelivr.net/npm/docx@9.8.1` |

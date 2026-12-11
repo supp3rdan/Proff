@@ -52,7 +52,7 @@ flowchart TB
   D7[("D7 resultados")]
   D8[("D8 curtidas e avaliacoes_conteudo")]
   D9[("D9 cache_ia, eventos_ia, uso_diario")]
-  D10[("D10 bncc")]
+  D10[("D10 bncc e materias")]
 
   PROF -->|"e-mail e senha"| P1
   P1 <-->|"sessão, getUser"| AUTH
@@ -123,14 +123,19 @@ erDiagram
     uuid id PK
     uuid professor_id FK
     text nome
+    text etapa
     smallint serie
+    text_array materias
     smallint ano_letivo
   }
   AULAS {
     uuid id PK
     uuid professor_id FK
     uuid turma_id FK
+    text etapa
     smallint serie
+    text materia FK
+    text_array habilidades
     text assunto
     text observacoes
     text nivel
@@ -159,7 +164,10 @@ erDiagram
     uuid id PK
     uuid professor_id FK
     uuid aula_id FK
+    text etapa
     smallint serie
+    text materia FK
+    text_array habilidades
     text assunto
     text tipo
     text nivel
@@ -172,7 +180,9 @@ erDiagram
     uuid id PK
     uuid professor_id FK
     uuid turma_id FK
+    text etapa
     smallint serie
+    text materia FK
     smallint bimestre
     text conteudos
     smallint quantidade
@@ -222,14 +232,25 @@ erDiagram
   }
   BNCC {
     text codigo PK
+    text etapa
+    text componente
+    smallint_array anos
     smallint competencia
+    text texto
     text resumo
+  }
+  MATERIAS {
+    text id PK
+    text nome
+    text_array etapas
+    smallint ordem
   }
 ```
 
 Observações:
 - `tarefas.sequencia_id` e `sequencias.itens[].aula_id` **não** são chaves estrangeiras: a ligação é feita no código (`lib/tarefas.js`, rota `POST /v1/aulas`).
-- `cache_ia`, `eventos_ia` e `bncc` não se ligam a nenhuma tabela.
+- `cache_ia`, `eventos_ia` e `bncc` não se ligam a nenhuma tabela. `aulas.materia`, `sequencias.materia` e `questoes.materia` são chaves estrangeiras para `materias.id`; `turmas.materias` é uma lista conferida pelo servidor.
+- `preencher_etapa()` (gatilho em `aulas`, `turmas`, `sequencias` e `questoes`) preenche `etapa` pela série quando o insert não informa.
 - Funções no banco: `registrar_uso(p_professor)` (soma e devolve as chamadas do dia), `travar_tarefa(p_tarefa, p_segundos)` (pega a trava se estiver livre), `saude_provedores(p_minutos)` (total e erros por provedor), `criar_perfil()` (gatilho em `auth.users`) e `tocar_atualizado_em()` (gatilho em `aulas` e `tarefas`).
 - Toda função de `lib/db.js` tem uma versão em memória (objeto `M`) para `DB_MEMORIA=1`.
 
@@ -237,14 +258,15 @@ Observações:
 
 | Entidade | O que é | Regras no banco |
 |---|---|---|
-| `aulas` | Uma aula de um assunto para uma série, com todo o conteúdo gerado em `estado` | série 1 a 3; assunto até 150 caracteres; observações até 1500; nível `regular`, `reforco`, `avancado` ou `inclusao`; bimestre 1 a 4; `slug` único |
-| `turmas` | Agrupa aulas e sequências de um professor | nome de 1 a 80 caracteres; série 1 a 3 |
+| `aulas` | Uma aula de uma matéria e um assunto para uma série, com todo o conteúdo gerado em `estado` | `etapa` `fundamental` (série 6 a 9) ou `medio` (série 1 a 3); `materia` do catálogo; até 3 `habilidades` escolhidas pelo professor; assunto até 150 caracteres; observações até 1500; nível `regular`, `reforco`, `avancado` ou `inclusao`; bimestre 1 a 4; `slug` único |
+| `turmas` | Agrupa aulas e sequências de um professor | nome de 1 a 80 caracteres; etapa e série como em `aulas`; `materias` que o professor dá na turma |
 | `tarefas` | Uma geração em andamento ou terminada | tipo `plano`, `slides`, `prova`, `interativa` ou `sequencia`; status `pendente`, `rodando`, `pronta` ou `erro` |
-| `questoes` | Banco de questões do professor, alimentado pela conferência e por "trocar questão" | tipo `multipla` ou `discursiva` |
+| `questoes` | Banco de questões do professor, alimentado pela conferência e por "trocar questão" | tipo `multipla` ou `discursiva`; etapa, matéria e habilidades do plano (filtro por habilidade com índice GIN) |
 | `sequencias` | Planejamento do bimestre: lista de aulas (`itens`) e planejamento detalhado (`detalhes.planejamento`: ementa, habilidades, objetivos, conteúdos, competências, avaliação; `detalhes.cabecalho`: professor, escola, turma do .docx) | conteúdos até 2000 caracteres; quantidade de 2 a 20 |
 | `resultados` | Envio de um aluno na aula interativa | apelido de 1 a 40; acertos ≥ 0; total > 0 |
 | `curtidas`, `avaliacoes_conteudo` | Curtidas na comunidade e 👍/👎 do professor por parte da aula | nota -1 ou 1; parte `plano`, `slides`, `prova` ou `interativa` |
-| `bncc` | As 43 habilidades EM13MAT (código, competência, resumo) | código no formato `EM13MAT[1-5]NN`; espelhada em `lib/bncc.js` |
+| `bncc` | As 883 habilidades do 6º ao 9º ano e do Ensino Médio, com o texto oficial (e os resumos antigos de EM13MAT) | código no formato da BNCC (`EF07HI06`, `EF67LP01`, `EM13CHS101`…); espelho de `public/core/bncc-dados.js`, gerado por `scripts/bncc-sql.js` |
+| `materias` | As 14 matérias do catálogo e as etapas em que existem | espelho de `public/core/catalogo.js` (teste compara) |
 
 ### Estrutura de `aulas.estado` (jsonb)
 
@@ -276,11 +298,14 @@ No modo memória: `"autenticacao": "demo"` e `"supabase": null`.
 
 ### `POST /v1/aulas`
 
-Entrada (validada por `validarEntrada` em `public/core/gerador.js` e pelo roteador):
+Entrada (forma validada com Zod em `lib/validacao.js`; regras do catálogo e da BNCC em `validarEntrada`, `public/core/gerador.js`):
 
 | Campo | Regra |
 |---|---|
-| `serie` | `"1"`, `"2"` ou `"3"` (obrigatório) |
+| `etapa` | `fundamental` ou `medio` (opcional: vale a etapa da série) |
+| `serie` | `6` a `9` no Fundamental, `1` a `3` no Médio (obrigatório) |
+| `materia` | id do catálogo existente na etapa, ex.: `historia` (opcional: `matematica`) |
+| `habilidades` | até 3 códigos da BNCC da matéria nessa série (opcional; o plano começa por elas) |
 | `assunto` | texto de 1 a 150 caracteres (obrigatório) |
 | `observacoes` | texto opcional |
 | `nivel` | `regular` (padrão), `reforco`, `avancado` ou `inclusao` |
@@ -300,7 +325,7 @@ Saída: `{ "aula": {...}, "tarefa": {...} }`. A tarefa já começa com o tipo `p
 
 ### `POST /v1/aulas/:id/gerar`
 
-Entrada: `{ "tipo": "plano" | "slides" | "prova" | "interativa", "novo": false }`. Exige plano antes de slides e prova, e slides antes da interativa (409). Se já existe tarefa ativa do mesmo tipo, devolve ela. Se a parte já está pronta ou `novo` é verdadeiro, limpa a parte e gera de novo sem cache.
+Entrada: `{ "tipo": "plano" | "slides" | "prova" | "interativa", "novo": false }`. 409 se a parte ainda está em preparação para a matéria (`parteDisponivel`). Exige plano antes de slides e prova, e slides antes da interativa (409). Se já existe tarefa ativa do mesmo tipo, devolve ela. Se a parte já está pronta ou `novo` é verdadeiro, limpa a parte e gera de novo sem cache.
 
 ### `POST /v1/publica/:slug/resultado` (sem login)
 
@@ -309,12 +334,24 @@ Entrada: `{ "tipo": "plano" | "slides" | "prova" | "interativa", "novo": false }
 ```
 Regras: apelido até 40 caracteres sem `<`/`>`; `total` de 1 a 100; `acertos` ≤ `total`; até 50 códigos de erro no formato `(quiz|vf|par|desafio):N`; 429 acima de 300 envios em 10 minutos por aula.
 
+### `GET /v1/bncc?materia=historia&serie=7` (sem login)
+
+Saída: `{ materia, serie, fonte: { documento, orgao, url, arquivo, extraido_em }, habilidades: [{ codigo, texto, resumo, componente, competencia }] }`. Sem `materia`, vale `matematica`; matéria fora do catálogo ou série inválida → 400.
+
+### Filtros de lista
+
+`GET /v1/aulas?materia=&serie=&turma=&bimestre=&busca=`, `GET /v1/questoes?materia=&serie=&tipo=&nivel=fácil|médio|difícil&habilidade=EF07HI06&busca=`, `GET /v1/comunidade?materia=&serie=&busca=`. Valor fora do catálogo é ignorado.
+
+### Turmas
+
+`POST /v1/turmas` `{ nome, etapa, serie, materias: ["historia"], ano_letivo }` (Zod; cada matéria precisa existir na etapa).
+
 ### Planejamento do bimestre
 
-- `POST /v1/sequencias` `{ serie, bimestre, quantidade, conteudos, turma_id }` → `{ sequencia, tarefa }` (etapas `sequencia` e `planejamento`).
+- `POST /v1/sequencias` `{ etapa, serie, materia, bimestre, quantidade, conteudos, turma_id }` → `{ sequencia, tarefa }` (etapas `sequencia` e `planejamento`). Sem série ou matéria, valem as da turma.
 - `POST /v1/sequencias/:id/detalhar` → `{ tarefa }` só com a etapa `planejamento` (409 se a lista de aulas ainda não existe).
 - `PATCH /v1/sequencias/:id` `{ professor, escola, turma }` → `{ sequencia }` com `detalhes.cabecalho`. 503 com instrução se o banco não tem a coluna `detalhes`.
-- `detalhes.planejamento`: `{ ementa, habilidades: [{ codigo, descricao, competencia }], competencias_especificas: [3], objetivos: [], conteudos: [{ tema, topicos: [] }], competencias_gerais: [1, 2], avaliacao: [], recuperacao }`. O .docx é montado no navegador a partir desse objeto.
+- `detalhes.planejamento`: `{ ementa, habilidades: [{ codigo, descricao, competencia, componente }], competencias_especificas: [3], area_competencias: "MAT", competencias_especificas_texto: { "3": "texto oficial" }, objetivos: [], conteudos: [{ tema, topicos: [] }], competencias_gerais: [1, 2], avaliacao: [], recuperacao }`. No Fundamental não há competências específicas numeradas nas habilidades (lista vazia). O .docx é montado no navegador a partir desse objeto.
 
 ### `POST /api/sympy_comparar` (interno)
 

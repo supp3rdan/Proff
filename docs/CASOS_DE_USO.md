@@ -91,7 +91,7 @@ flowchart LR
 
 | Código | Regra | Onde |
 |---|---|---|
-| RN01 | Série 1, 2 ou 3; assunto obrigatório com até 150 caracteres | `validarEntrada` (`public/core/gerador.js`), restrições do SQL |
+| RN01 | Etapa e série: Fundamental 2 (6º a 9º ano) ou Ensino Médio (1ª a 3ª série); a matéria precisa existir na etapa; assunto obrigatório com até 150 caracteres | `lib/validacao.js` (Zod), `validarEntrada` (`public/core/gerador.js`), restrições do SQL |
 | RN02 | Nível da aula: `regular`, `reforco`, `avancado` ou `inclusao` | `NIVEIS_VALIDOS`, `public/core/prompts.js`, SQL |
 | RN03 | Slides e avaliação exigem plano; aula interativa exige slides | `PRE_REQUISITO` em `api/r.js` (409) |
 | RN04 | Só uma tarefa ativa por tipo e aula: um segundo pedido devolve a tarefa existente | `POST /v1/aulas/:id/gerar` |
@@ -105,7 +105,11 @@ flowchart LR
 | RN12 | Professor só vê e altera os próprios dados; aula de outro professor responde 404 | `aulaDoProfessor` e similares, RLS |
 | RN13 | Aluno não tem conta; envio com apelido de até 40 caracteres, no máximo 300 envios por aula a cada 10 minutos | `POST /v1/publica/:slug/resultado` |
 | RN14 | Planejamento do bimestre: conteúdos de 3 a 2000 caracteres, de 2 a 20 aulas (padrão 8) | `POST /v1/sequencias`, SQL |
-| RN15 | Planejamento detalhado: até 10 habilidades, só da lista oficial; competências específicas saem das habilidades; competências gerais só de 1 a 10; exige objetivos e conteúdos | `validarPlanejamento` (`public/core/gerador.js`) |
+| RN15 | Planejamento detalhado: até 10 habilidades, só da lista oficial da matéria na série; competências específicas (texto oficial da área, só no Ensino Médio) saem das habilidades; competências gerais só de 1 a 10; exige objetivos e conteúdos | `validarPlanejamento` (`public/core/gerador.js`) |
+| RN16 | O professor escolhe até 3 habilidades da BNCC da matéria na série; o plano começa por elas e só aceita códigos da lista oficial (texto do MEC). Nenhum código é inventado | `validarEntrada`, `conferirBncc`, `GET /v1/bncc` |
+| RN17 | Cada matéria tem regras, roteiro de aula e campos próprios no prompt; a IA não inventa fontes, autores, datas, leis ou citações e marca o que é incerto com `[CONFERIR]` | `public/core/prompt-base.js`, `regras()` em `public/core/prompts.js` |
+| RN18 | Fora da Matemática, slides, avaliação e aula interativa ficam "em preparação" até o validador da matéria existir (409) | `parteDisponivel` (`public/core/catalogo.js`), `POST /v1/aulas/:id/gerar` |
+| RN19 | Toda aula mostra "Conteúdo gerado por IA: revise antes de usar em sala." | `public/js/views/aula.js` |
 
 ## 4. Especificação dos casos de uso
 
@@ -119,7 +123,7 @@ flowchart LR
 ### UC02 Criar aula e gerar plano
 - **Ator:** Professor.
 - **Pré-condições:** logado; ao menos um provedor de IA configurado (ou `LLM_MOCK=1`).
-- **Fluxo principal:** 1. Em **Nova aula** (`#/nova`), escolhe série, assunto, nível e, se quiser, turma, bimestre e observações. 2. `POST /v1/aulas` valida (RN01, RN02) e cria a aula. 3. Cria a tarefa `plano` (etapas `visao` e `plano`). 4. A tela da aula mostra o progresso. 5. O plano aparece pronto para revisar.
+- **Fluxo principal:** 1. Em **Nova aula** (`#/nova`), escolhe turma (opcional, preenche o resto), etapa, série, matéria, até 3 habilidades da BNCC (lista oficial filtrável, `GET /v1/bncc`), assunto (sugestões por matéria e série), nível e, se quiser, bimestre e observações. 2. `POST /v1/aulas` valida (RN01, RN02, RN16) e cria a aula. 3. Cria a tarefa `plano` (etapas `visao` e `plano`). 4. A tela da aula mostra o progresso. 5. O plano aparece pronto para revisar.
 - **Alternativos/exceções:** entrada inválida → 400; turma ou sequência de outro professor → 404; limite diário → etapa com erro (RN06); todos os provedores falham → etapa com erro e tarefa `erro`, com opção de tentar de novo.
 - **Pós-condições:** `aulas` com `estado.visao`, `estado.plano` e `titulo`; tarefa `pronta`.
 
@@ -178,7 +182,7 @@ flowchart LR
 
 ### UC11 Gerenciar turmas
 - **Ator:** Professor.
-- **Fluxo principal:** listar (`GET /v1/turmas`, com o total de aulas), criar (`POST /v1/turmas`, nome obrigatório até 80, série, ano letivo) e excluir (`DELETE /v1/turmas/:id`).
+- **Fluxo principal:** listar (`GET /v1/turmas`, com o total de aulas), criar (`POST /v1/turmas`, nome obrigatório até 80, série do 6º ano à 3ª série, matérias da turma, ano letivo) e excluir (`DELETE /v1/turmas/:id`).
 - **Alternativos/exceções:** sem nome → 400.
 - **Pós-condições:** ao excluir a turma, as aulas ficam sem turma (`on delete set null`).
 
@@ -203,13 +207,13 @@ flowchart LR
 
 ### UC15 Planejar o bimestre
 - **Ator:** Professor.
-- **Fluxo principal:** 1. Informa conteúdos, série, bimestre, quantidade e turma (`POST /v1/sequencias`). 2. Tarefa `sequencia` gera a lista de aulas e depois o planejamento detalhado (ementa, habilidades BNCC da lista oficial, objetivos, conteúdos com tópicos, competências gerais e específicas, avaliação e recuperação). 3. A tela mostra o planejamento em blocos. 4. **Baixar .docx** abre a janela de cabeçalho (professor, escola, turma, salvos com `PATCH /v1/sequencias/:id`) e baixa o documento no formato de tabela: ficha de identificação e tabela do bimestre HABILIDADES | OBJETIVOS | CONTEÚDOS, mais a sequência de aulas. 5. Em cada item, **Gerar esta aula** abre a nova aula já preenchida; ao salvar, `POST /v1/aulas` com `sequencia_id` e `ordem` grava o `aula_id` no item.
+- **Fluxo principal:** 1. Informa turma, série, matéria, bimestre, quantidade e conteúdos (`POST /v1/sequencias`). 2. Tarefa `sequencia` gera a lista de aulas e depois o planejamento detalhado (ementa, habilidades BNCC da lista oficial, objetivos, conteúdos com tópicos, competências gerais e específicas, avaliação e recuperação). 3. A tela mostra o planejamento em blocos. 4. **Baixar .docx** abre a janela de cabeçalho (professor, escola, turma, salvos com `PATCH /v1/sequencias/:id`) e baixa o documento no formato de tabela: ficha de identificação e tabela do bimestre HABILIDADES | OBJETIVOS | CONTEÚDOS, mais a sequência de aulas. 5. Em cada item, **Gerar esta aula** abre a nova aula já preenchida; ao salvar, `POST /v1/aulas` com `sequencia_id` e `ordem` grava o `aula_id` no item.
 - **Alternativos/exceções:** conteúdos com menos de 3 caracteres → 400 (RN14); falha no planejamento detalhado → a lista de aulas fica pronta e aparece o botão **Gerar planejamento detalhado** (`POST /v1/sequencias/:id/detalhar`); **Refazer o planejamento detalhado** gera de novo sem cache; banco sem a coluna `detalhes` → aviso para rodar a migration; CDN da `docx` indisponível → erro na janela de download.
 - **Pós-condições:** `sequencias.itens` e `sequencias.detalhes` preenchidos; itens ligados às aulas criadas; arquivo .docx editável no computador do professor.
 
 ### UC16 Usar o banco de questões
 - **Ator:** Professor.
-- **Fluxo principal:** listar com filtros de série, tipo e busca (`GET /v1/questoes`), excluir (`DELETE /v1/questoes/:id`) ou adicionar à prova de uma aula (`POST /v1/aulas/:id/questoes-do-banco`, até 30).
+- **Fluxo principal:** listar com filtros de série, matéria, tipo, dificuldade, habilidade BNCC e busca (`GET /v1/questoes`), excluir (`DELETE /v1/questoes/:id`) ou adicionar à prova de uma aula (`POST /v1/aulas/:id/questoes-do-banco`, até 30).
 - **Alternativos/exceções:** nenhuma questão válida → 400.
 - **Pós-condições:** questões copiadas para `estado.prova` com `verificacao.do_banco`; versões A/B apagadas.
 

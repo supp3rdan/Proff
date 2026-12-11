@@ -64,10 +64,12 @@ flowchart LR
 | Componentes de DOM | `public/js/ui.js` | `el()`, janelas, avisos (`textContent`, nunca `innerHTML`) |
 | Slides | `public/slides-render.js`, `public/slides.html`, `public/pptx.js`, `public/pptx-matematica.js` | Pré-visualização, apresentação em tela cheia e exportação `.pptx` no navegador |
 | Núcleo compartilhado | `public/core/` | Prompts, cliente de IA com troca de provedor, validação, montagem de prova/slides, LaTeX; roda no navegador **e** no Node |
+| Catálogo e BNCC | `public/core/catalogo.js`, `public/core/bncc.js`, `public/core/bncc-dados.js`, `public/core/prompt-base.js`, `public/core/assuntos.js` | Etapas, séries e matérias; 883 habilidades oficiais (6º ao 9º ano e Ensino Médio); regras e roteiro de aula por matéria; assuntos sugeridos por matéria e série |
 | API | `api/r.js` | Roteador próprio (`rota(MÉTODO, 'padrão', fn)`), autenticação, posse dos dados, conversão de erros |
-| Serviços do servidor | `lib/db.js`, `lib/ia.js`, `lib/tarefas.js`, `lib/http.js`, `lib/resultados.js`, `lib/bncc.js` | Dados, IA com cache/limite, fila de geração, utilitários |
+| Serviços do servidor | `lib/db.js`, `lib/ia.js`, `lib/tarefas.js`, `lib/http.js`, `lib/resultados.js`, `lib/validacao.js` | Dados, IA com cache/limite, fila de geração, validação das entradas com Zod, utilitários |
 | Conferência simbólica | `api/sympy_comparar.py` | Compara respostas discursivas com SymPy |
-| Banco | `supabase/migrations/20261124000000_proff.sql` | Tabelas, RLS, funções RPC, gatilhos, realtime, BNCC |
+| Banco | `supabase/migrations/` (`20261124000000_proff.sql`, `20261125000000_planejamento_detalhado.sql`, `20261211000000_materias.sql`, `20261211000001_bncc_completa.sql`) | Tabelas, RLS, funções RPC, gatilhos, realtime, matérias e BNCC completa |
+| Scripts da BNCC | `scripts/bncc-extrair.py`, `scripts/bncc-sql.js` | Extraem o texto oficial do PDF do MEC para `bncc-dados.js` e geram o SQL espelho |
 | Servidor local | `server.js` | Serve `public/`, imita as reescritas da Vercel e chama `api/r.js` |
 
 ### Integrações externas
@@ -268,6 +270,27 @@ sequenceDiagram
   API-->>P: média, envios e questões mais erradas
 ```
 
+### 2.6 Matérias, séries e BNCC
+
+Ordem de escolha na nova aula: **turma (opcional) → etapa → série → matéria → até 3 habilidades da BNCC → assunto**.
+
+```mermaid
+flowchart LR
+  F["Formulário (listas.js)"] -->|"GET /v1/bncc?materia&serie"| B["bncc.js: habilidadesDe()"]
+  F -->|"POST /v1/aulas"| Z["validacao.js (Zod): forma e tamanhos"]
+  Z --> V["gerador.js: validarEntrada()<br/>matéria existe na etapa,<br/>habilidades da série"]
+  V --> T["tarefa plano"]
+  T --> R["relevantes(): até 20 habilidades<br/>que combinam com o assunto"]
+  R --> P["prompts.js + prompt-base.js<br/>regras e roteiro da matéria"]
+  P --> C["conferirBncc(): só códigos<br/>da lista oficial completa"]
+```
+
+- **Séries:** 6 a 9 = Ensino Fundamental (anos finais); 1 a 3 = Ensino Médio. Os números não se repetem, então a série já diz a etapa (`etapaDaSerie`); a coluna `etapa` existe no banco e é conferida por `check`.
+- **Habilidades:** o texto oficial está em `public/core/bncc-dados.js`, extraído do PDF do MEC por `scripts/bncc-extrair.py` (aborta se faltar algum número na sequência). O navegador não carrega esse arquivo: pede a lista já filtrada em `GET /v1/bncc`. A tabela `bncc` do banco é espelho, gerada por `scripts/bncc-sql.js`, e um teste compara os dois.
+- **Prompts por matéria:** `prompt-base.js` tem, para cada matéria, regras próprias (ex.: História pede datas só com certeza e marca `[CONFERIR]`), o roteiro da aula e os campos extras da visão geral (fontes, vocabulário, materiais…). Matemática mantém o texto e o roteiro anteriores.
+- **Economia de tokens:** a IA recebe só as habilidades mais parecidas com o assunto (`relevantes`, 20 no plano e 30 no planejamento); a conferência usa a lista completa da matéria na série.
+- **Partes liberadas por matéria:** `MATERIAS[].partes` em `catalogo.js`. Até o validador de cada matéria ficar pronto, fora da Matemática só o plano é gerado; `POST /v1/aulas/:id/gerar` responde 409 para as outras partes e a tela mostra "em breve".
+
 ## 3. Decisões técnicas
 
 | Decisão | Motivo (no código) |
@@ -280,11 +303,14 @@ sequenceDiagram
 | Modo memória (`DB_MEMORIA=1`) e IA simulada (`LLM_MOCK=1`) | Rodar e testar sem Supabase e sem chaves; os testes de integração usam esse modo |
 | `__VERSAO__` nos endereços dos arquivos | Evitar cache antigo no navegador; `scripts/build.js` troca pelo commit no deploy |
 | PowerPoint e Word gerados no navegador (pptxgenjs, docx) | A IA gera só o conteúdo; o layout é fixo no código (`public/pptx.js`, `public/core/planejamento-docx.js`) |
+| BNCC oficial no código, banco como espelho | O mesmo texto serve prompts, validação, testes e o modo memória; o SQL é gerado do código e comparado por teste |
+| Zod só no servidor (`lib/validacao.js`) | Forma, tipos e tamanhos das entradas; as regras do catálogo ficam em `gerador.js`, que também roda no navegador |
 
 ## 4. Tratamento de erros
 
 - O roteador (`api/r.js`, função `handler`) converte as exceções: `ErroHttp(status)` → status informado; `ErroEntrada` (de `gerador.js`) → 400; `ErroLimite` → 429; `ErroLLM` → 503; qualquer outra → 500 com mensagem genérica (o detalhe vai para `console.error`). Rota inexistente → 404.
-- Validação de entrada no próprio roteador: `id()` (UUID), `inteiro(v, min, max)`, `texto(v, max)` e limite de 400 KB para conteúdo editado; corpo da requisição limitado a 800 KB (`lib/http.js`).
+- Validação de entrada: esquemas Zod em `lib/validacao.js` para criar aula, turma e sequência e para `GET /v1/bncc` (a 1ª mensagem vira `ErroEntrada`, 400); nas demais rotas, `id()` (UUID), `inteiro(v, min, max)`, `texto(v, max)` e limite de 400 KB para conteúdo editado; corpo da requisição limitado a 800 KB (`lib/http.js`).
+- Banco sem a migration nova: `lib/db.js` reconhece a coluna ou tabela que falta (`etapa`, `materia`, `materias`, `habilidades`, `detalhes`) e lança `ErroBancoDesatualizado` (503) com o nome do arquivo a rodar.
 - Na fila, o erro de uma etapa fica na própria etapa (`situacao: 'erro'`, `detalhe`) e a tarefa termina com `status: 'erro'` e a lista do que falhou, sem derrubar as outras etapas.
 - No cliente, `traduzirErro` (`public/js/sessao.js`) traduz as mensagens do Supabase Auth, e `mostrarErro`/`aviso` (`public/js/ui.js`) exibem as da API.
 
@@ -292,7 +318,7 @@ sequenceDiagram
 
 - **Autenticação:** todas as rotas exigem token, exceto `status`, `login-demo` (só no modo memória), `bncc`, `publica/:slug`, `publica/:slug/resultado` e `worker`.
 - **Autorização:** funções `aulaDoProfessor`, `turmaDoProfessor`, `tarefaDoProfessor` e `sequenciaDoProfessor` respondem 404 quando o item é de outro professor, e as consultas de lista filtram `professor_id` em `lib/db.js`.
-- **RLS:** cada tabela só libera ao dono (`auth.uid()`); aulas com `comunidade = true` são legíveis por qualquer professor logado; `bncc` é pública; `cache_ia`, `eventos_ia` e `uso_diario` não têm política, ou seja, ninguém acessa pelo navegador.
+- **RLS:** cada tabela só libera ao dono (`auth.uid()`); aulas com `comunidade = true` são legíveis por qualquer professor logado; `bncc` e `materias` são públicas (só leitura); `cache_ia`, `eventos_ia` e `uso_diario` não têm política, ou seja, ninguém acessa pelo navegador.
 - **Chamadas internas:** `worker` e `sympy_comparar` exigem `x-worker-secret` (comparação em tempo constante com `timingSafeEqual`). Em previews protegidos, o cabeçalho `x-vercel-protection-bypass` é enviado quando `VERCEL_AUTOMATION_BYPASS_SECRET` existe.
 - **Envio público de resultados:** apelido sem `<` e `>`, até 40 caracteres; acertos não maiores que o total; códigos de erro só no formato `quiz|vf|par|desafio:N`; limite de 300 envios por aula em 10 minutos.
 - **XSS:** o DOM é montado com `textContent`; os dados da página interativa entram como JSON escapado (`jsonSeguro` em `public/interativa/montar.js`).
