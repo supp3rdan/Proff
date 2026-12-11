@@ -12,6 +12,7 @@ import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
 import { resumirResultados } from '../lib/resultados.js';
 import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula } from '../public/core/gerador.js';
 import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc } from '../lib/validacao.js';
+import { validarQuestoesDaMateria } from '../public/core/validadores.js';
 import { IDS_MATERIAS, MATERIA_PADRAO, TODAS_AS_SERIES, parteDisponivel, nomeMateria, etapaDaSerie } from '../public/core/catalogo.js';
 import { habilidadesDe, textoCurto, FONTE_BNCC } from '../public/core/bncc.js';
 import { ErroLLM } from '../public/core/llm.js';
@@ -306,6 +307,7 @@ rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => 
   const llm = await clienteServidor({ professorId: usuario.id, semCache: true });
   const { questao, provedor } = await regerarQuestao(llm, entradaDaAula(aula), estado.prova.questoes[k], texto(corpo.pedido, 500));
   questao.verificacao = { confere: null, resposta_verificador: null, nova: true };
+  if (camposDeMateria(aula).materia !== MATERIA_PADRAO) validarQuestoesDaMateria(camposDeMateria(aula).materia, [questao]);
   estado.prova.questoes[k] = questao;
   estado.versoes = null;
   await db.atualizarAula(aula.id, { estado });

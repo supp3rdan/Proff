@@ -183,7 +183,7 @@ function slideCapa(pptx, deck, s, entrada) {
 async function slideConteudo(pptx, s, ctx) {
   const slide = pptx.addSlide();
   moldura(pptx, slide, ctx);
-  const secao = SECOES.find((x) => x.id === s.secao);
+  const secao = s.secaoTitulo ? { titulo: s.secaoTitulo } : SECOES.find((x) => x.id === s.secao);
   if (secao) etiqueta(pptx, slide, secao.titulo, C.azulMedio);
   let y = titulo(pptx, slide, s.titulo, { comEtiqueta: Boolean(secao) });
 

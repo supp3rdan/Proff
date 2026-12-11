@@ -19,6 +19,9 @@ import {
 import { validarArtigoSecao, validarVisualizacoes, validarJogos } from './interativa.js?v=__VERSAO__';
 import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
 import {
+  compararGrandezas, validarQuestoesDaMateria, nomeDoValidador, garantirSegurancaNosSlides, garantirSegurancaNoPlano,
+} from './validadores.js?v=__VERSAO__';
+import {
   IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
 } from './catalogo.js?v=__VERSAO__';
 import { habilidadesDe, relevantes, competenciaEspecifica } from './bncc.js?v=__VERSAO__';
@@ -29,6 +32,11 @@ const IDS_SECOES = SECOES.map((s) => s.id);
 
 // Partes da aula com contas (exemplos resolvidos e exercícios) usam o modelo de matemática.
 const SECOES_COM_CONTAS = ['aplicacoes', 'pratica'];
+
+const materiaDe = (entrada) => (materiaPorId(entrada?.materia) ? entrada.materia : MATERIA_PADRAO);
+/** Modelo de raciocínio só onde há contas (Matemática); nas demais matérias, o modelo de texto. */
+const perfilDaMateria = (entrada) => materiaPorId(materiaDe(entrada)).perfil;
+const perfilDaSecao = (entrada, secao) => (SECOES_COM_CONTAS.includes(secao) ? perfilDaMateria(entrada) : 'texto');
 
 export class ErroEntrada extends Error {}
 
@@ -101,7 +109,7 @@ export async function gerarPlano(llm, entrada, visao, extras = {}) {
   const { dados, provedor } = await llm.gerarJSON({ ...promptPlano(entrada, visao, { ...extras, bncc: candidatas }), tarefa: 'plano', perfil: 'texto' });
   if (!Array.isArray(dados.etapas) || !dados.etapas.length) throw new Error('Plano gerado sem etapas.');
   dados.habilidades_bncc = conferirBncc([...(entrada.habilidades || []).map((codigo) => ({ codigo })), ...(dados.habilidades_bncc || [])], lista);
-  return { plano: dados, provedor };
+  return { plano: materiaDe(entrada) === 'ciencias' ? garantirSegurancaNoPlano(dados) : dados, provedor };
 }
 
 /** Mantém só códigos que existem na lista oficial, com o texto oficial da habilidade. */
@@ -131,7 +139,7 @@ export async function gerarMaterial(llm, entrada, plano, visao, secao) {
     ...promptMaterial(entrada, plano, visao, secao),
     tarefa: 'material',
     temperatura: 0.5,
-    perfil: SECOES_COM_CONTAS.includes(secao) ? 'matematica' : 'texto',
+    perfil: perfilDaSecao(entrada, secao),
   });
   return { material: dados, provedor };
 }
@@ -144,8 +152,9 @@ export async function formatarSlides(llm, entrada, secao, material) {
     temperatura: 0.3,
     perfil: 'texto',
   });
-  const slides = normalizarSlidesDaSecao(secao, dados.slides);
+  let slides = normalizarSlidesDaSecao(secao, dados.slides);
   if (slides.length === 0) throw new Error('Nenhum slide gerado para esta parte.');
+  if (materiaDe(entrada) === 'ciencias') slides = garantirSegurancaNosSlides(slides);
   return { slides, provedor };
 }
 
@@ -154,7 +163,7 @@ export async function formatarSlides(llm, entrada, secao, material) {
 
 export async function gerarQuestoes(llm, entrada, plano, visao, tipo) {
   if (!['multipla', 'discursiva'].includes(tipo)) throw new ErroEntrada('Tipo de questão inválido.');
-  const { dados, provedor } = await llm.gerarJSON({ ...promptQuestoes(entrada, plano, visao, tipo), tarefa: `prova-${tipo}`, perfil: 'matematica' });
+  const { dados, provedor } = await llm.gerarJSON({ ...promptQuestoes(entrada, plano, visao, tipo), tarefa: `prova-${tipo}`, perfil: perfilDaMateria(entrada) });
   const questoes = (Array.isArray(dados.questoes) ? dados.questoes : []).filter((q) => q && q.enunciado);
   return { questoes, provedor };
 }
@@ -168,7 +177,9 @@ export function montarProva(questoes, plano, entrada) {
   });
   return {
     titulo: `Avaliação: ${plano?.titulo || entrada.assunto}`,
-    instrucoes: 'Leia com atenção. Nas questões discursivas, mostre os cálculos.',
+    instrucoes: materiaDe(entrada) === MATERIA_PADRAO
+      ? 'Leia com atenção. Nas questões discursivas, mostre os cálculos.'
+      : 'Leia com atenção. Nas questões discursivas, justifique a resposta com suas palavras.',
     questoes: lista,
   };
 }
@@ -206,7 +217,7 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
   const { dados, provedor } = await llm.gerarJSON({
     ...promptResolver(questoes, entrada),
     tarefa: 'resolver',
-    perfil: 'matematica',
+    perfil: perfilDaMateria(entrada),
     comecarPor: 1,
     temperatura: 0.1,
   });
@@ -227,9 +238,19 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
     }
   }
 
-  // 1º: comparação exata (SymPy), quando disponível
+  // 1º: comparação exata. Ciências: grandezas com unidade (36 km/h = 10 m/s). Matemática: SymPy.
   let metodo = 'ia';
-  if (discursivas.length && compararSimbolico) {
+  const materia = materiaDe(entrada);
+  if (materia === 'ciencias') {
+    for (const d of discursivas) {
+      const veredito = compararGrandezas(d.resposta_a, d.resposta_b);
+      if (typeof veredito === 'boolean') {
+        questoes.find((x) => x.numero === d.numero).verificacao.confere = veredito;
+        d.resolvida = true;
+        metodo = 'unidades+ia';
+      }
+    }
+  } else if (discursivas.length && compararSimbolico && materia === MATERIA_PADRAO) {
     try {
       const veredictos = await compararSimbolico(discursivas.map((d) => ({ a: d.resposta_a, b: d.resposta_b })));
       discursivas.forEach((d, i) => {
@@ -249,7 +270,7 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
     const { dados: comp } = await llm.gerarJSON({
       ...promptComparar(pendentes, entrada),
       tarefa: 'comparar',
-      perfil: 'matematica',
+      perfil: perfilDaMateria(entrada),
       temperatura: 0,
     });
     for (const c of comp.comparacoes || []) {
@@ -258,8 +279,11 @@ async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } =
     }
   }
 
+  // validador próprio da matéria (estrutura, unidades, texto-base...): alerta = questão em "revisar"
+  if (materia !== MATERIA_PADRAO) validarQuestoesDaMateria(materia, questoes);
+
   const revisar = questoes.filter((q) => q.verificacao.confere !== true).map((q) => q.numero);
-  return { concluida: true, provedor, revisar, metodo };
+  return { concluida: true, provedor, revisar, metodo, validador: materia === MATERIA_PADRAO ? 'SymPy' : nomeDoValidador(materia) };
 }
 
 function letra(texto) {
@@ -284,7 +308,7 @@ export async function gerarArtigoSecao(llm, entrada, plano, secao, material, sli
     ...promptArtigo(entrada, plano, secao, material, slides),
     tarefa: 'artigo',
     temperatura: 0.5,
-    perfil: SECOES_COM_CONTAS.includes(secao) ? 'matematica' : 'texto',
+    perfil: perfilDaSecao(entrada, secao),
   });
   const artigo = validarArtigoSecao(secao, dados);
   if (!artigo.paragrafos.length && !artigo.exemplos.length && !artigo.exercicios.length) {
@@ -298,7 +322,7 @@ export async function gerarVisualizacoes(llm, entrada, plano, visao) {
     ...promptVisualizacoes(entrada, plano, visao),
     tarefa: 'visualizacoes',
     temperatura: 0.3,
-    perfil: 'matematica',
+    perfil: perfilDaMateria(entrada),
   });
   return { visualizacoes: validarVisualizacoes(dados.visualizacoes), provedor };
 }
@@ -308,9 +332,10 @@ export async function gerarJogos(llm, entrada, plano, visao) {
     ...promptJogos(entrada, plano, visao),
     tarefa: 'jogos',
     temperatura: 0.4,
-    perfil: 'matematica',
+    perfil: perfilDaMateria(entrada),
   });
   const jogos = validarJogos(dados);
+  if (materiaDe(entrada) !== MATERIA_PADRAO && !materiaPorId(materiaDe(entrada)).exatas) jogos.desafios = []; // desafios numéricos só em matérias de contas
   if (!jogos.quiz.length && !jogos.verdadeiro_falso.length && !jogos.desafios.length) throw new Error('Nenhuma atividade gerada.');
   return { jogos, provedor };
 }
@@ -390,10 +415,11 @@ export async function regerarSlide(llm, entrada, slide, material, pedido) {
     ...promptRegerarSlide(entrada, slide, material, pedido),
     tarefa: 'regerar-slide',
     temperatura: 0.7,
-    perfil: slide.tipo === 'conteudo' ? 'texto' : 'matematica',
+    perfil: slide.tipo === 'conteudo' ? 'texto' : perfilDaMateria(entrada),
   });
-  const [novo] = normalizarSlidesDaSecao(slide.secao, [{ ...dados.slide, tipo: slide.tipo }]);
+  let [novo] = normalizarSlidesDaSecao(slide.secao, [{ ...dados.slide, tipo: slide.tipo }]);
   if (!novo) throw new Error('A IA não devolveu um slide válido.');
+  if (materiaDe(entrada) === 'ciencias') [novo] = garantirSegurancaNosSlides([novo]);
   return { slide: novo, provedor };
 }
 
@@ -402,7 +428,7 @@ export async function regerarQuestao(llm, entrada, questao, pedido) {
     ...promptRegerarQuestao(entrada, questao, pedido),
     tarefa: 'regerar-questao',
     temperatura: 0.7,
-    perfil: 'matematica',
+    perfil: perfilDaMateria(entrada),
   });
   const q = dados.questao;
   if (!q?.enunciado) throw new Error('A IA não devolveu uma questão válida.');

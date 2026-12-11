@@ -289,7 +289,7 @@ flowchart LR
 - **Habilidades:** o texto oficial está em `public/core/bncc-dados.js`, extraído do PDF do MEC por `scripts/bncc-extrair.py` (aborta se faltar algum número na sequência). O navegador não carrega esse arquivo: pede a lista já filtrada em `GET /v1/bncc`. A tabela `bncc` do banco é espelho, gerada por `scripts/bncc-sql.js`, e um teste compara os dois.
 - **Prompts por matéria:** `prompt-base.js` tem, para cada matéria, regras próprias (ex.: História pede datas só com certeza e marca `[CONFERIR]`), o roteiro da aula e os campos extras da visão geral (fontes, vocabulário, materiais…). Matemática mantém o texto e o roteiro anteriores.
 - **Economia de tokens:** a IA recebe só as habilidades mais parecidas com o assunto (`relevantes`, 20 no plano e 30 no planejamento); a conferência usa a lista completa da matéria na série.
-- **Partes liberadas por matéria:** `MATERIAS[].partes` em `catalogo.js`. Até o validador de cada matéria ficar pronto, fora da Matemática só o plano é gerado; `POST /v1/aulas/:id/gerar` responde 409 para as outras partes e a tela mostra "em breve".
+- **Partes liberadas por matéria:** `MATERIAS[].partes` em `catalogo.js`. Até o validador de cada matéria ficar pronto, só o plano é gerado (Matemática, Língua Portuguesa e Ciências já têm todas as partes; validadores em `public/core/validadores.js`: estrutura das questões e `[CONFERIR]` em todas, grandezas com unidade e segurança de experimentos em Ciências, texto-base em Língua Portuguesa; a 2ª resolução por outro modelo vale para todas); `POST /v1/aulas/:id/gerar` responde 409 para as outras partes e a tela mostra "em breve".
 
 ## 3. Decisões técnicas
 

@@ -286,3 +286,61 @@ test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () =
   assert.ok(s.detalhes.planejamento.habilidades.every((h) => /^EF07HI\d{2}$/.test(h.codigo)));
   assert.deepEqual(s.detalhes.planejamento.competencias_especificas, [], 'no Fundamental as habilidades não são numeradas por competência');
 });
+
+test('Ciências e Língua Portuguesa do Fundamental 2: slides, prova com conferência, interativa e gabarito no demo', async () => {
+  const eva = await login('eva@escola.br');
+  for (const [materia, serie, assunto] of [['ciencias', '8', 'Densidade e flutuação'], ['lingua_portuguesa', '7', 'Crônica']]) {
+    const criada = (await chamar('POST', 'aulas', { token: eva, corpo: { etapa: 'fundamental', serie, materia, assunto } })).dados;
+    assert.equal((await esperarTarefa(eva, criada.tarefa.id)).status, 'pronta', `${materia}: plano`);
+    const gerar = async (tipo) => {
+      const r = await chamar('POST', `aulas/${criada.aula.id}/gerar`, { token: eva, corpo: { tipo } });
+      assert.equal(r.status, 200, `${materia}/${tipo}: ${JSON.stringify(r.dados)}`);
+      const tarefa = await esperarTarefa(eva, r.dados.tarefa.id);
+      assert.equal(tarefa.status, 'pronta', `${materia}/${tipo}: ${JSON.stringify(tarefa.etapas?.filter((e) => e.situacao === 'erro'))}`);
+      return tarefa;
+    };
+
+    // slides: 4 partes (sem "Fórmulas"), divisores com o nome da parte da matéria
+    await gerar('slides');
+    let aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
+    const divisores = aula.estado.slides.slides.filter((s) => s.tipo === 'secao');
+    assert.equal(divisores.length, 4, materia);
+    assert.ok(!divisores.some((d) => d.secao === 'formulas'));
+    assert.ok(aula.estado.slides.slides.every((s) => ['capa', 'secao', 'resumo'].includes(s.tipo) || s.secaoTitulo), 'slides com o nome da parte');
+
+    // prova: segunda resolução diverge na questão 3 e o validador da matéria roda
+    await gerar('prova');
+    aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
+    const { prova, verificacao } = aula.estado;
+    assert.equal(prova.questoes.length, 6);
+    assert.equal(verificacao.concluida, true);
+    assert.ok(verificacao.revisar.includes(3), `${materia}: questão 3 diverge`);
+    assert.notEqual(verificacao.validador, 'SymPy');
+    assert.ok(prova.questoes.every((q) => Array.isArray(q.verificacao.alertas)), 'alertas do validador em toda questão');
+    assert.match(prova.instrucoes, /justifique/);
+
+    // interativa: sem visualizações de Matemática, sem desafios numéricos de Língua Portuguesa
+    const interativa = await gerar('interativa');
+    assert.ok(!interativa.etapas.some((e) => e.id === 'visualizacoes'), 'sem gráficos de Matemática');
+    aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: eva })).dados.aula;
+    assert.equal(Object.keys(aula.estado.interativa.secoes).length, 4);
+    assert.ok(aula.estado.interativa.jogos.quiz.length >= 3);
+  }
+
+  // Ciências: 36 km/h = 10 m/s e 3 g/cm³ = 3000 kg/m³ são resolvidos por código (sem pedir a opinião da IA)
+  const lista = (await chamar('GET', 'aulas?materia=ciencias', { token: eva })).dados.aulas;
+  const aula = (await chamar('GET', `aulas/${lista[0].id}`, { token: eva })).dados.aula;
+  assert.equal(aula.estado.verificacao.metodo, 'unidades+ia');
+  const [q5, q6] = aula.estado.prova.questoes.slice(4);
+  assert.equal(q5.verificacao.confere, true);
+  assert.equal(q6.verificacao.confere, true);
+
+  // Matemática continua com SymPy e sem validadores de outra matéria
+  const ana = await login('ana2@escola.br');
+  const mat = (await chamar('POST', 'aulas', { token: ana, corpo: { serie: '1', assunto: 'Função afim' } })).dados;
+  await esperarTarefa(ana, mat.tarefa.id);
+  const r = await chamar('POST', `aulas/${mat.aula.id}/gerar`, { token: ana, corpo: { tipo: 'prova' } });
+  await esperarTarefa(ana, r.dados.tarefa.id);
+  const matAula = (await chamar('GET', `aulas/${mat.aula.id}`, { token: ana })).dados.aula;
+  assert.ok(matAula.estado.prova.questoes.every((q) => !q.verificacao.alertas), 'Matemática não usa o validador das outras matérias');
+});

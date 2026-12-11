@@ -19,6 +19,7 @@ const CIENCIAS = {
     { nome: 'Aplicações e exercícios', instrucoes: 'Situações-problema e exercícios, com unidades conferidas.' },
     FECHAMENTO,
   ],
+  prova: 'Questões numéricas trazem os dados com unidade no enunciado e a resposta com unidade (ex.: "12 m/s"), no Sistema Internacional; só use dados e situações reais ou claramente hipotéticas.\n',
   visao: '"formulas": [{ "latex": "LaTeX sem $ (deixe a lista vazia se o tema não tiver fórmulas)", "significado": "string, com a unidade de cada grandeza" }],\n  "experimento_sugerido": "string (materiais simples e seguros; vazio se não couber)"',
 };
 
@@ -35,7 +36,7 @@ const humanas = (contextualizacao, fonte, regras) => ({
 });
 
 const BASES = {
-  matematica: { regras: [], roteiro: null, visao: '"formulas": [{ "latex": "LaTeX sem $", "significado": "string" }]' },
+  matematica: { regras: [], roteiro: null, prova: '', visao: '"formulas": [{ "latex": "LaTeX sem $", "significado": "string" }]' },
   ciencias: CIENCIAS,
   fisica: { ...CIENCIAS, regras: [...CIENCIAS.regras, 'Apresente cada fórmula com o significado e a unidade de cada grandeza.'] },
   quimica: { ...CIENCIAS, regras: [...CIENCIAS.regras, 'Use nomenclatura oficial (IUPAC) e equações químicas balanceadas.'] },
@@ -69,6 +70,7 @@ const BASES = {
       { nome: 'Produção', instrucoes: 'Produção oral ou escrita orientada, com critérios claros de avaliação.' },
       FECHAMENTO,
     ],
+    prova: 'Toda questão de interpretação traz o texto (ou o trecho) COMPLETO dentro do enunciado, entre aspas: texto criado para a prova (diga "Texto criado para esta prova") ou de autor real, com autor e obra só se tiver certeza. Nunca escreva "leia o texto da aula".\nAs alternativas erradas são plausíveis e não repetem o texto da certa; nas discursivas a resposta é a ideia esperada em uma ou duas frases.\n',
     visao: '"generos_textuais": ["gêneros ligados ao tema"]',
   },
   redacao: {

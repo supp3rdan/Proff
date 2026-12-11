@@ -5,7 +5,7 @@
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
 import { delimitarLatex } from './core/latex.js?v=__VERSAO__';
 
-const nomeDaSecao = (id) => SECOES.find((s) => s.id === id)?.titulo;
+const nomeDaSecao = (slide) => slide.secaoTitulo || SECOES.find((s) => s.id === slide.secao)?.titulo;
 
 export function el(tag, atributos = {}, filhos = []) {
   const no = document.createElement(tag);
@@ -88,8 +88,8 @@ export function montarSlide(slide, { fragmentos = true } = {}) {
         sec,
         slide.tipo === 'resumo'
           ? el('span', { classe: 'etiqueta', texto: 'Resumo' })
-          : nomeDaSecao(slide.secao)
-            ? el('span', { classe: 'etiqueta etiqueta-secao', texto: nomeDaSecao(slide.secao) })
+          : nomeDaSecao(slide)
+            ? el('span', { classe: 'etiqueta etiqueta-secao', texto: nomeDaSecao(slide) })
             : null,
         el('h2', { texto: slide.titulo }),
         lista(slide.topicos, false, fragmentos),

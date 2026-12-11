@@ -49,8 +49,9 @@ test('catálogo: etapas, séries e matérias', async () => {
   assert.equal(c.nomeMateria('lingua_portuguesa', 'medio'), 'Língua Portuguesa e Literatura');
   assert.equal(c.materiaNaEtapa('redacao', 'fundamental'), false);
   assert.equal(c.parteDisponivel('matematica', 'slides'), true);
-  // até o validador de cada matéria ficar pronto, só o plano é liberado fora da Matemática
-  for (const m of c.MATERIAS.filter((x) => x.id !== 'matematica')) assert.deepEqual(m.partes, ['plano'], m.id);
+  // fora da Matemática, uma parte só é liberada quando a matéria tem validador próprio (Passo 2: Língua Portuguesa e Ciências)
+  const completas = ['matematica', 'lingua_portuguesa', 'ciencias'];
+  for (const m of c.MATERIAS) assert.deepEqual(m.partes, completas.includes(m.id) ? ['plano', 'slides', 'prova', 'interativa'] : ['plano'], m.id);
   // todas as matérias têm prompt-base e assuntos sugeridos em todas as séries da etapa
   const { baseDaMateria, etapasDoPlano } = await import('../public/core/prompt-base.js');
   const { assuntosSugeridos } = await import('../public/core/assuntos.js');
@@ -421,4 +422,70 @@ test('documento .docx do planejamento: tabela do bimestre, sem LaTeX e com nome 
   assert.ok(limpo[0] === 0x50 && limpo[1] === 0x4b, 'continua sendo um ZIP');
   assert.deepEqual(nomes(limpo), nomes(bruto).filter((n) => !n.endsWith('/')));
   assert.ok(nomes(limpo).includes('word/document.xml'));
+});
+
+test('validadores: grandezas com unidade (Ciências)', async () => {
+  const { compararGrandezas, lerUnidade, alertaDeUnidade } = await import('../public/core/validadores.js');
+  assert.equal(compararGrandezas('36 km/h', '10 m/s'), true);
+  assert.equal(compararGrandezas('3 g/cm³', '3000 kg/m³'), true);
+  assert.equal(compararGrandezas('2 kg', '2000 g'), true);
+  assert.equal(compararGrandezas('1,5 L', '1500 mL'), true);
+  assert.equal(compararGrandezas('72 quilômetros por hora', '20 metros por segundo'), true);
+  assert.equal(compararGrandezas('5 m', '5 s'), false, 'dimensões diferentes');
+  assert.equal(compararGrandezas('2 kg', '2 g'), false, 'mesma grandeza, valor diferente');
+  assert.equal(compararGrandezas('0,25 m', '25 cm'), true, 'vírgula decimal');
+  assert.equal(compararGrandezas('12', '12 m'), null, 'número de um lado e grandeza do outro: a IA decide');
+  assert.equal(compararGrandezas('porque flutua', 'flutua'), null);
+  assert.equal(lerUnidade('furlong'), null);
+  assert.deepEqual(lerUnidade('m/s2').dim, lerUnidade('m/s²').dim);
+  assert.match(alertaDeUnidade({ tipo: 'discursiva', enunciado: 'Qual é a massa do objeto?', resposta: '450' }), /sem unidade/);
+  assert.equal(alertaDeUnidade({ tipo: 'discursiva', enunciado: 'Qual é a massa do objeto?', resposta: '450 g' }), null);
+});
+
+test('validadores: segurança em experimentos de Ciências', async () => {
+  const v = await import('../public/core/validadores.js');
+  assert.deepEqual(v.riscosDoTexto('Coloque o ovo em um copo de água.'), []);
+  assert.ok(v.riscosDoTexto('Aqueça a água até ferver e use uma tesoura para cortar.').length >= 2);
+  // experimento com risco e sem aviso: o aviso entra por código
+  const [ajustado] = v.garantirSegurancaNosSlides([{ tipo: 'exemplo', titulo: 'Experimento', enunciado: 'Ferver água no fogão.', passos: ['Coloque a água na panela', 'Leve ao fogo'], resposta: 'Vapor.' }]);
+  assert.match(ajustado.passos[0], /^⚠ Segurança:/);
+  // já tem aviso: não duplica
+  const [igual] = v.garantirSegurancaNosSlides([{ tipo: 'exemplo', titulo: 'x', enunciado: 'Ferver água.', passos: ['Cuidado: o professor faz esta parte'], resposta: '' }]);
+  assert.equal(igual.passos.length, 1);
+  const plano = v.garantirSegurancaNoPlano({ etapas: [{ nome: 'Experimento ou demonstração', descricao: 'Aquecer água até ferver.' }, { nome: 'Fechamento', descricao: 'Aquecer a conversa.' }] });
+  assert.match(plano.etapas[0].descricao, /⚠ Segurança/);
+  assert.doesNotMatch(plano.etapas[1].descricao, /Segurança/);
+});
+
+test('validadores: estrutura das questões e texto-base (Língua Portuguesa)', async () => {
+  const { validarQuestoesDaMateria } = await import('../public/core/validadores.js');
+  const boa = { numero: 1, tipo: 'multipla', enunciado: 'Texto criado para esta prova: “Na feira do bairro, seu Nilo vende laranjas há muitos anos.” O que ele vende?', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'B' };
+  const semTexto = { numero: 2, tipo: 'multipla', enunciado: 'De acordo com o texto, quem é o narrador?', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'A' };
+  const repetida = { numero: 3, tipo: 'multipla', enunciado: 'Qual é o sujeito?', alternativas: ['a', 'a', 'c', 'd', 'e'], resposta: 'F' };
+  const duvida = { numero: 4, tipo: 'discursiva', enunciado: 'Quem escreveu o poema? [CONFERIR]', alternativas: [], resposta: 'Autor' };
+  const total = validarQuestoesDaMateria('lingua_portuguesa', [boa, semTexto, repetida, duvida]);
+  assert.equal(total, 3);
+  assert.equal(boa.verificacao.confere, null, 'questão boa não é marcada');
+  assert.match(semTexto.verificacao.alertas[0], /texto que não aparece/);
+  assert.ok(repetida.verificacao.alertas.length >= 2, 'alternativas repetidas e gabarito inexistente');
+  assert.match(duvida.verificacao.alertas[0], /CONFERIR/);
+  assert.equal(semTexto.verificacao.confere, false);
+});
+
+test('partes da aula por matéria: sem "Fórmulas" fora das matérias de fórmulas, numeradas e com roteiro do plano', async () => {
+  const { secoesDaMateria, SECOES, montarApresentacao } = await import('../public/core/estrutura.js');
+  assert.equal(secoesDaMateria('matematica'), SECOES);
+  for (const m of ['lingua_portuguesa', 'ciencias']) {
+    const partes = secoesDaMateria(m);
+    assert.deepEqual(partes.map((p) => p.id), ['introducao', 'teoria', 'aplicacoes', 'pratica'], m);
+    assert.deepEqual(partes.map((p) => p.numero), [1, 2, 3, 4]);
+    // a etapa de cada parte existe no plano da matéria (o prompt do material usa a etapa do plano)
+    const { etapasDoPlano } = await import('../public/core/prompt-base.js');
+    for (const p of partes) assert.ok(etapasDoPlano(m).includes(p.etapa), `${m}: ${p.etapa}`);
+  }
+  // slide com "formula" perdido na IA vai para a teoria, sem criar uma parte inexistente
+  const deck = montarApresentacao({ titulo: 'x' }, { introducao: [], teoria: [{ tipo: 'conteudo', titulo: 'a', formula: 'x' }] }, { materia: 'ciencias', serie: '8', assunto: 'x' });
+  assert.ok(deck.slides.every((s) => s.tipo !== 'secao' || s.secao !== 'formulas'));
+  assert.equal(deck.slides.find((s) => s.tipo === 'secao').titulo, 'Explanação dos conceitos');
+  assert.equal(deck.slides.find((s) => s.titulo === 'a').secaoTitulo, 'Explanação dos conceitos');
 });

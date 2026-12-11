@@ -51,10 +51,10 @@ const SO_PLANO = ['plano'];
  *   validação próprios para ela (nada de usar o fluxo de Matemática em outra matéria).
  */
 export const MATERIAS = [
-  { id: 'lingua_portuguesa', nome: 'Língua Portuguesa', nomes: { medio: 'Língua Portuguesa e Literatura' }, etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LP'], medio: ['LP', 'LGG'] }, perfil: 'texto', partes: SO_PLANO },
+  { id: 'lingua_portuguesa', nome: 'Língua Portuguesa', nomes: { medio: 'Língua Portuguesa e Literatura' }, etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LP'], medio: ['LP', 'LGG'] }, perfil: 'texto', partes: PARTES },
   { id: 'redacao', nome: 'Redação', etapas: ['medio'], area: 'linguagens', componentes: { medio: ['LP', 'LGG'] }, perfil: 'texto', partes: SO_PLANO, dica: 'Módulo de Língua Portuguesa com a rubrica do ENEM.' },
   { id: 'matematica', nome: 'Matemática', etapas: ['fundamental', 'medio'], area: 'matematica', componentes: { fundamental: ['MA'], medio: ['MAT'] }, perfil: 'matematica', exatas: true, partes: PARTES },
-  { id: 'ciencias', nome: 'Ciências', etapas: ['fundamental'], area: 'natureza', componentes: { fundamental: ['CI'] }, perfil: 'texto', exatas: true, partes: SO_PLANO },
+  { id: 'ciencias', nome: 'Ciências', etapas: ['fundamental'], area: 'natureza', componentes: { fundamental: ['CI'] }, perfil: 'texto', exatas: true, partes: PARTES },
   { id: 'fisica', nome: 'Física', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
   { id: 'quimica', nome: 'Química', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
   { id: 'biologia', nome: 'Biologia', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'texto', partes: SO_PLANO },

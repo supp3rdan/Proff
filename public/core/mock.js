@@ -3,6 +3,7 @@
 // para exercitar o reparo feito em extrairJSON.
 
 import { repararLatex } from './llm.js?v=__VERSAO__';
+import { respostaDaMateria } from './mock-materias.js?v=__VERSAO__';
 
 const PLANO = String.raw`{
   "titulo": "Função afim: lei de formação e gráfico",
@@ -294,6 +295,8 @@ function planejamentoGenerico(texto) {
 export function respostaSimulada(tarefa, usuario) {
   const texto = String(usuario);
   const materia = marca(texto, 'materia') || 'matematica';
+  const exemplo = respostaDaMateria(materia, tarefa, texto); // Ciências e Língua Portuguesa
+  if (exemplo) return exemplo;
   // os exemplos de Matemática prontos são do Ensino Médio; o Fundamental usa o genérico
   if (materia !== 'matematica' || Number(serieDoPedido(texto)) >= 6) {
     const historia7 = materia === 'historia' && serieDoPedido(texto) === '7' && /navega/i.test(assuntoDoPedido(texto));

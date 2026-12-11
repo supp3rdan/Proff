@@ -3,7 +3,7 @@
 // é o código da página (public/interativa/runtime.js). Nada da IA vira código.
 
 import { compilarExpressao } from './expressao.js?v=__VERSAO__';
-import { SECOES } from './estrutura.js?v=__VERSAO__';
+import { SECOES, secoesDaMateria } from './estrutura.js?v=__VERSAO__';
 import { rotuloSerie, nomeMateria, etapaDaSerie, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
 
 const IDS_SECOES = SECOES.map((s) => s.id);
@@ -190,7 +190,7 @@ export function dadosDaPagina({ entrada, plano, visao, deck, interativa }) {
     resumo: visao?.resumo || '',
     objetivos: plano?.objetivos || [],
     prerequisitos: visao?.prerequisitos || plano?.conhecimentos_previos || [],
-    secoes: SECOES.map((s) => ({
+    secoes: secoesDaMateria(entrada.materia || MATERIA_PADRAO).map((s) => ({
       id: s.id,
       numero: s.numero,
       icone: ICONES[s.id],

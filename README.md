@@ -126,7 +126,7 @@ test/                    testes de unidade, integração e SymPy
 
 - Conteúdo gerado por IA: revise antes de usar em sala. A conferência do gabarito reduz, mas não elimina, erros.
 - As habilidades da BNCC usam o texto oficial do documento do MEC (http://basenacionalcomum.mec.gov.br/), extraído por `scripts/bncc-extrair.py`.
-- Fora da Matemática, por enquanto só o plano de aula e o planejamento do bimestre são gerados.
+- Matemática, Língua Portuguesa e Ciências geram plano, slides, avaliação com gabarito conferido e aula interativa; as demais matérias, por enquanto, só o plano de aula e o planejamento do bimestre.
 - Fórmulas, PowerPoint e QR Code dependem de bibliotecas da CDN jsDelivr; sem acesso a ela, esses recursos não carregam.
 
 ## Licença

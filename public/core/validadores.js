@@ -1,0 +1,233 @@
+// Validadores determinísticos (sem IA) por matéria. Rodam no servidor e nos testes, sem DOM e sem node:*.
+//
+// - Todas as matérias que não são Matemática: estrutura das questões e marcas [CONFERIR].
+// - Ciências: comparação de grandezas com unidades (36 km/h = 10 m/s), resposta numérica sem
+//   unidade e aviso de segurança em experimentos com risco.
+// - Língua Portuguesa: a questão que cita "o texto" precisa trazer o texto no enunciado.
+//
+// Um alerta marca a questão como "revisar" na tela do gabarito, junto com a resposta do 2º modelo.
+
+import { MATERIA_PADRAO, materiaPorId } from './catalogo.js?v=__VERSAO__';
+
+const semAcento = (t) => String(t).normalize('NFD').replace(/\p{M}/gu, '');
+
+// ---------------------------------------------------------------------------
+// Grandezas e unidades
+// ---------------------------------------------------------------------------
+
+// dimensões: expoentes de [m, kg, s, A, mol, K, °C]; fator para a unidade do SI (°C só compara com °C)
+const D = (m = 0, kg = 0, s = 0, A = 0, mol = 0, K = 0, C = 0) => [m, kg, s, A, mol, K, C];
+const somar = (a, b, k = 1) => a.map((x, i) => x + k * b[i]);
+
+const UNIDADES = {
+  m: [1, D(1)], km: [1e3, D(1)], cm: [1e-2, D(1)], mm: [1e-3, D(1)],
+  kg: [1, D(0, 1)], g: [1e-3, D(0, 1)], mg: [1e-6, D(0, 1)], t: [1e3, D(0, 1)],
+  s: [1, D(0, 0, 1)], ms: [1e-3, D(0, 0, 1)], min: [60, D(0, 0, 1)], h: [3600, D(0, 0, 1)],
+  n: [1, D(1, 1, -2)], kn: [1e3, D(1, 1, -2)],
+  j: [1, D(2, 1, -2)], kj: [1e3, D(2, 1, -2)], cal: [4.184, D(2, 1, -2)], kcal: [4184, D(2, 1, -2)],
+  w: [1, D(2, 1, -3)], kw: [1e3, D(2, 1, -3)],
+  pa: [1, D(-1, 1, -2)], kpa: [1e3, D(-1, 1, -2)], atm: [101325, D(-1, 1, -2)],
+  l: [1e-3, D(3)], ml: [1e-6, D(3)],
+  a: [1, D(0, 0, 0, 1)], ma: [1e-3, D(0, 0, 0, 1)],
+  v: [1, D(2, 1, -3, -1)], hz: [1, D(0, 0, -1)],
+  mol: [1, D(0, 0, 0, 0, 1)],
+  k: [1, D(0, 0, 0, 0, 0, 1)], 'º c': [1, D(0, 0, 0, 0, 0, 0, 1)], 'ºc': [1, D(0, 0, 0, 0, 0, 0, 1)], '°c': [1, D(0, 0, 0, 0, 0, 0, 1)],
+};
+
+// nomes por extenso mais comuns (a IA escreve "metros por segundo" com frequência)
+const POR_EXTENSO = [
+  ['quilometros', 'km'], ['quilometro', 'km'], ['centimetros', 'cm'], ['centimetro', 'cm'], ['milimetros', 'mm'], ['milimetro', 'mm'],
+  ['metros', 'm'], ['metro', 'm'], ['quilogramas', 'kg'], ['quilograma', 'kg'], ['gramas', 'g'], ['grama', 'g'],
+  ['segundos', 's'], ['segundo', 's'], ['minutos', 'min'], ['minuto', 'min'], ['horas', 'h'], ['hora', 'h'],
+  ['newtons', 'n'], ['newton', 'n'], ['joules', 'j'], ['joule', 'j'], ['watts', 'w'], ['watt', 'w'], ['pascals', 'pa'], ['pascal', 'pa'],
+  ['litros', 'l'], ['litro', 'l'], ['mililitros', 'ml'], ['mililitro', 'ml'], ['graus celsius', 'ºc'], ['grau celsius', 'ºc'], ['kelvin', 'k'],
+];
+
+/** "36" | "1.200,5" | "0,25" | "3,0e8" → número (ou null). */
+function lerNumero(t) {
+  let s = String(t).replace(/\s/g, '');
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else s = s.replace(',', '.');
+  if (!/^-?\d+(\.\d+)?(e-?\d+)?$/i.test(s)) return null;
+  return Number(s);
+}
+
+/** Lê uma unidade composta ("m/s2", "kg·m/s^2", "km por hora") → { fator, dim } ou null. */
+export function lerUnidade(texto) {
+  let t = semAcento(String(texto)).toLowerCase().trim().replace(/[.;]+$/, '');
+  if (!t) return { fator: 1, dim: D() };
+  for (const [nome, simbolo] of POR_EXTENSO) t = t.replace(new RegExp(`\\b${nome}\\b`, 'g'), simbolo);
+  t = t.replace(/\bpor\b/g, '/').replace(/²/g, '2').replace(/³/g, '3').replace(/\^/g, '').replace(/[·*.]/g, ' ').replace(/\s*\/\s*/g, '/');
+  t = t.replace(/\bº\s*c\b|°\s*c\b|\bgraus?\s*c\b/g, 'ºc');
+  const [cima, ...baixo] = t.split('/');
+  let fator = 1;
+  let dim = D();
+  const aplicar = (parte, sinal) => {
+    for (const ficha of parte.split(/\s+/).filter(Boolean)) {
+      const m = ficha.match(/^(º?°?[a-z]+)(-?\d)?$/);
+      if (!m || !UNIDADES[m[1]]) return false;
+      const exp = (m[2] ? Number(m[2]) : 1) * sinal;
+      fator *= UNIDADES[m[1]][0] ** exp;
+      dim = somar(dim, UNIDADES[m[1]][1], exp);
+    }
+    return true;
+  };
+  if (!aplicar(cima, 1)) return null;
+  for (const b of baixo) if (!aplicar(b, -1)) return null;
+  return { fator, dim };
+}
+
+/** Separa o primeiro número do resto (a unidade). */
+function numeroEUnidade(texto) {
+  const limpo = String(texto).replace(/\$/g, '').replace(/\\(text|mathrm)\{([^}]*)\}/g, '$2').replace(/\\[,;: ]/g, ' ').replace(/\{,\}/g, ',').trim();
+  const m = limpo.match(/^(?:[^\d\-−]*?=\s*)?([-−]?\s*\d[\d.,]*(?:e-?\d+)?)\s*(.*)$/i);
+  if (!m) return null;
+  const valor = lerNumero(m[1].replace('−', '-'));
+  if (valor == null) return null;
+  return { valor, unidade: m[2].replace(/\.$/, '') };
+}
+
+/**
+ * Compara duas respostas com grandeza e unidade. true/false quando dá para decidir; null quando não
+ * (texto livre, unidade desconhecida, número de um lado e grandeza do outro): aí a IA compara.
+ */
+export function compararGrandezas(a, b) {
+  const x = numeroEUnidade(a);
+  const y = numeroEUnidade(b);
+  if (!x || !y) return null;
+  const ux = lerUnidade(x.unidade);
+  const uy = lerUnidade(y.unidade);
+  if (!ux || !uy) return null;
+  const semX = ux.dim.every((e) => e === 0);
+  const semY = uy.dim.every((e) => e === 0);
+  if (semX !== semY) return null; // "12" contra "12 m": deixa para a IA decidir
+  if (ux.dim.join() !== uy.dim.join()) return false;
+  const va = x.valor * ux.fator;
+  const vb = y.valor * uy.fator;
+  return Math.abs(va - vb) <= 1e-6 * Math.max(Math.abs(va), Math.abs(vb), 1e-12);
+}
+
+const GRANDEZAS = /\b(massa|velocidade|volume|densidade|temperatura|tempo|dist[aâ]ncia|for[cç]a|energia|pot[eê]ncia|press[aã]o|comprimento|altura|peso|corrente|tens[aã]o|aceleração|acelera[cç][aã]o|calor)\b/i;
+
+/** Alertas de unidade: pergunta por uma grandeza, mas a resposta numérica veio sem unidade. */
+export function alertaDeUnidade(q) {
+  if (q.tipo === 'multipla') return null;
+  const resposta = numeroEUnidade(q.resposta);
+  if (!resposta || resposta.unidade) return null;
+  const enunciado = semAcento(q.enunciado);
+  if (/\b(quantos|quantas|quanto vale o numero)\b/i.test(enunciado) && !GRANDEZAS.test(enunciado)) return null;
+  return GRANDEZAS.test(enunciado) ? 'A resposta numérica está sem unidade de medida.' : null;
+}
+
+// ---------------------------------------------------------------------------
+// Segurança de experimentos
+// ---------------------------------------------------------------------------
+
+const RISCOS = [
+  [/\b(fogo|chama|vela acesa|f[oó]sforo|isqueiro|queimar|aquecer|ferver|fervente|fervendo|fog[aã]o|[aá]gua quente|[oó]leo quente)\b/i, 'calor ou fogo: o professor faz a parte com chama ou líquido quente; os alunos só observam a distância'],
+  [/\b(estilete|faca|tesoura|l[aâ]mina|agulha|prego|vidro quebrado|serra)\b/i, 'objeto cortante: o professor corta; os alunos não manuseiam'],
+  [/\b([aá]cido|soda c[aá]ustica|hidr[oó]xido|alvejante|[aá]gua sanit[aá]ria|cloro|amon[ií]aco|solvente|[aá]lcool|acetona|removedor)\b/i, 'produto químico: use luvas e óculos, em local ventilado, e nunca misture produtos de limpeza'],
+  [/\b(tomada|corrente el[eé]trica|fio descascado|choque|bateria de carro)\b/i, 'eletricidade: use apenas pilhas; nunca ligue nada na tomada'],
+  [/\b(ima de neodimio|im[aã] de neod[ií]mio|laser|ponteiro laser)\b/i, 'material que exige cuidado: manuseio apenas pelo professor'],
+];
+const PALAVRAS_DE_SEGURANCA = /\b(cuidado|aten[cç][aã]o|seguran[cç]a|risco|supervis|luva|[oó]culos|prote[cç][aã]o|professor (faz|realiza|manipula|corta|acende)|ventilad)/i;
+
+/** Avisos de risco do texto de um experimento (lista vazia se não há risco). */
+export function riscosDoTexto(texto) {
+  const t = String(texto || '');
+  return RISCOS.filter(([re]) => re.test(t)).map(([, aviso]) => aviso);
+}
+
+const textoDoSlide = (s) => [s.titulo, ...(s.topicos || []), s.enunciado, ...(s.passos || []), s.resposta].filter(Boolean).join(' ');
+
+/** Slides de experimento com risco ganham o aviso de segurança, se a IA esqueceu dele. Devolve os slides ajustados. */
+export function garantirSegurancaNosSlides(slides) {
+  return slides.map((s) => {
+    const texto = textoDoSlide(s);
+    const riscos = riscosDoTexto(texto);
+    if (!riscos.length || PALAVRAS_DE_SEGURANCA.test(texto)) return s;
+    const aviso = `⚠ Segurança: ${riscos.join('; ')}.`;
+    if (s.tipo === 'exemplo') return { ...s, passos: [aviso, ...(s.passos || [])] };
+    return { ...s, destaque: aviso, topicos: (s.topicos || []).slice(0, 3) };
+  });
+}
+
+/** Etapa de experimento do plano com risco e sem aviso: acrescenta o aviso à descrição da etapa. */
+export function garantirSegurancaNoPlano(plano) {
+  if (!Array.isArray(plano?.etapas)) return plano;
+  const etapas = plano.etapas.map((e) => {
+    const texto = `${e.nome} ${e.descricao}`;
+    const riscos = /experiment|demonstra|pr[aá]tica/i.test(e.nome) ? riscosDoTexto(texto) : [];
+    if (!riscos.length || PALAVRAS_DE_SEGURANCA.test(e.descricao || '')) return e;
+    return { ...e, descricao: `${e.descricao} ⚠ Segurança: ${riscos.join('; ')}.` };
+  });
+  return { ...plano, etapas };
+}
+
+// ---------------------------------------------------------------------------
+// Validação das questões
+// ---------------------------------------------------------------------------
+
+const CITA_TEXTO = /\b(o texto|do texto|no texto|o trecho|do trecho|no trecho|o poema|o fragmento|a charge|a tirinha|o par[aá]grafo)\b/i;
+
+/** Há um trecho citado (aspas) ou o enunciado é longo o bastante para conter o texto. */
+function temTextoNoEnunciado(enunciado) {
+  const citado = /[“"«][^”"»]{40,}[”"»]/.test(enunciado) || /\n.{40,}/.test(enunciado);
+  return citado || enunciado.length > 280;
+}
+
+function alertasDeEstrutura(q) {
+  const alertas = [];
+  if (q.tipo === 'multipla') {
+    const alt = (q.alternativas || []).map((a) => semAcento(a).trim().toLowerCase());
+    if (alt.length !== 5) alertas.push(`A questão tem ${alt.length} alternativas (esperado: 5).`);
+    if (new Set(alt).size !== alt.length) alertas.push('Há alternativas repetidas.');
+    if (alt.some((a) => !a)) alertas.push('Há alternativa vazia.');
+    const letra = String(q.resposta || '').trim().toUpperCase().match(/^\(?([A-E])\b/)?.[1];
+    if (!letra || 'ABCDE'.indexOf(letra) >= alt.length) alertas.push('O gabarito não aponta uma alternativa existente.');
+  } else if (!String(q.resposta ?? '').trim()) {
+    alertas.push('A questão discursiva está sem resposta esperada.');
+  }
+  if (/\[CONFERIR\]/i.test(`${q.enunciado} ${(q.alternativas || []).join(' ')} ${q.resposta} ${(q.resolucao || []).join(' ')}`)) {
+    alertas.push('Contém [CONFERIR]: o professor deve confirmar a informação ou a fonte.');
+  }
+  return alertas;
+}
+
+/** Alertas próprios da matéria para uma questão. */
+function alertasDaMateria(materia, q) {
+  const alertas = [];
+  if (materia === 'ciencias' || materiaPorId(materia)?.exatas) {
+    const unidade = alertaDeUnidade(q);
+    if (unidade) alertas.push(unidade);
+    const riscos = riscosDoTexto(q.enunciado);
+    if (riscos.length && q.tipo !== 'multipla' && !PALAVRAS_DE_SEGURANCA.test(q.enunciado)) alertas.push('A questão cita uma atividade com risco sem aviso de segurança.');
+  }
+  if (materia === 'lingua_portuguesa' && CITA_TEXTO.test(q.enunciado) && !temTextoNoEnunciado(q.enunciado)) {
+    alertas.push('A questão se refere a um texto que não aparece no enunciado.');
+  }
+  return alertas;
+}
+
+/**
+ * Valida as questões de uma prova (fora de Matemática). Escreve `q.verificacao.alertas` e, se houver
+ * alerta, `q.verificacao.confere = false` (a tela mostra a questão em "revisar").
+ */
+export function validarQuestoesDaMateria(materia, questoes) {
+  let total = 0;
+  for (const q of questoes) {
+    const alertas = [...alertasDeEstrutura(q), ...alertasDaMateria(materia || MATERIA_PADRAO, q)];
+    q.verificacao = { ...(q.verificacao || { resposta_verificador: null, confere: null }), alertas };
+    if (alertas.length) {
+      q.verificacao.confere = false;
+      total += 1;
+    }
+  }
+  return total;
+}
+
+/** Nome do validador usado na matéria (aparece na conferência do gabarito). */
+export const nomeDoValidador = (materia) => ({
+  ciencias: 'unidades e segurança',
+  lingua_portuguesa: 'texto-base e estrutura',
+}[materia] || 'estrutura das questões');

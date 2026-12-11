@@ -10,7 +10,7 @@ import {
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO } from '../../core/catalogo.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
-import { SECOES } from '../../core/estrutura.js?v=__VERSAO__';
+import { secoesDaMateria } from '../../core/estrutura.js?v=__VERSAO__';
 import { dadosDaPagina } from '../../core/interativa.js?v=__VERSAO__';
 import { montarPaginaInterativa } from '../../interativa/montar.js?v=__VERSAO__';
 
@@ -312,6 +312,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   function abaSlides() {
     const e = estado();
     const deck = e.slides;
+    const SECOES = secoesDaMateria(materia());
     const feitas = SECOES.filter((s) => e.secoes?.[s.id]?.length).length;
     const gerando = ativa('slides');
     const textoGerar = deck ? 'Gerar slides de novo' : feitas ? `Gerar partes que faltam (${SECOES.length - feitas})` : 'Gerar slides';
@@ -552,7 +553,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (!prova) return conteudo.append(vazio('O gabarito aparece depois que a avaliação for gerada.'));
     const v = e.verificacao;
     const revisar = prova.questoes.filter((q) => q.verificacao && q.verificacao.confere !== true).map((q) => q.numero);
-    const metodo = v?.metodo === 'sympy+ia' ? 'SymPy + IA' : 'IA';
+    const metodo = { 'sympy+ia': 'SymPy + IA', 'unidades+ia': 'unidades + IA' }[v?.metodo] || 'IA';
     conteudo.append(
       barraAcoes(botao('Imprimir gabarito', () => imprimir('gabarito'))),
       !v?.concluida
@@ -573,6 +574,7 @@ export async function telaAula(alvo, aulaId, ctx) {
             el('p', { texto: q.enunciado }),
             el('p', { classe: 'resposta', texto: `Resposta: ${q.resposta}` }),
             r && q.verificacao.resposta_verificador ? el('p', { classe: 'divergencia', texto: `A conferência encontrou: ${q.verificacao.resposta_verificador}` }) : null,
+            ...(q.verificacao?.alertas || []).map((a) => el('p', { classe: 'divergencia', texto: `Atenção: ${a}` })),
             lista(q.resolucao, true),
           ]);
         })),
@@ -591,7 +593,7 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   function abaInterativa() {
     const e = estado();
-    const pronta = Boolean(e.interativa?.jogos) && SECOES.every((s) => e.interativa?.secoes?.[s.id]);
+    const pronta = Boolean(e.interativa?.jogos) && secoesDaMateria(materia()).every((s) => e.interativa?.secoes?.[s.id]);
     const iniciada = Boolean(e.interativa && (Object.keys(e.interativa.secoes || {}).length || e.interativa.jogos));
     const gerando = ativa('interativa');
     conteudo.append(barraAcoes(

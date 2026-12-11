@@ -6,7 +6,7 @@
 //   slides: para cada parte da aula, material didático → formatação em slides
 //   prova:  questões objetivas → questões discursivas → conferência do gabarito
 
-import { SECOES } from './estrutura.js?v=__VERSAO__';
+import { secaoDaMateria } from './estrutura.js?v=__VERSAO__';
 import { CATALOGO_VISUALIZACOES } from './interativa.js?v=__VERSAO__';
 import { etapaDaSerie, rotuloSerie, nomeMateria, materiaPorId, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
 import { habilidadePorCodigo, textoCurto } from './bncc.js?v=__VERSAO__';
@@ -58,6 +58,9 @@ function cabecalhoTurma({ serie, materia }) {
   return `Etapa e série: ${rotuloSerie(serie, { longo: true })}.\nComponente curricular: ${nomeMateria(id, etapaDaSerie(serie))} [materia:${id}].`;
 }
 
+/** Marca [materia:id]: identifica a matéria nas chamadas sem o contexto completo (e na IA simulada). */
+const marcaDaMateria = (entrada) => `[materia:${materiaPorId(entrada?.materia) ? entrada.materia : MATERIA_PADRAO}]`;
+
 function contexto(entrada) {
   const { assunto, observacoes, nivel, habilidades = [] } = entrada;
   let texto = `${cabecalhoTurma(entrada)}\nAssunto: ${assunto}.`;
@@ -74,7 +77,7 @@ function contexto(entrada) {
 
 const listaBncc = (lista) => lista.map((h) => `${h.codigo}: ${textoCurto(h)}`).join('\n');
 
-const secaoPorId = (id) => SECOES.find((s) => s.id === id);
+const secaoPorId = (entrada, id) => secaoDaMateria(materiaPorId(entrada?.materia) ? entrada.materia : MATERIA_PADRAO, id);
 
 // ---------- plano ----------
 
@@ -155,7 +158,7 @@ const MATERIAL_POR_SECAO = {
 
 /** Chamada rápida: o material didático de UMA parte da aula. */
 export function promptMaterial(entrada, plano, visao, secaoId) {
-  const secao = secaoPorId(secaoId);
+  const secao = secaoPorId(entrada, secaoId);
   const etapa = (plano?.etapas || []).find((e) => e.nome === secao.etapa);
   return {
     sistema: regras(entrada),
@@ -167,7 +170,7 @@ ${etapa ? `Etapa do plano: ${JSON.stringify(etapa)}` : ''}
 
 Escreva o material didático da parte "${secao.etapa}" da aula [secao:${secao.id}].
 O que esta parte deve ter: ${secao.instrucoes}
-Inclua no JSON: ${MATERIAL_POR_SECAO[secao.id]}
+Inclua no JSON: ${secao.material || MATERIAL_POR_SECAO[secao.id]}
 
 Formato do JSON:
 { "conteudo": ["string"], "ideias_chave": ["string"], "formulas": [], "exemplos": [], "exercicios": [] }
@@ -185,7 +188,7 @@ const TIPOS_POR_SECAO = {
 
 /** Chamada rápida: transforma o material de UMA parte em slides no formato padrão. */
 export function promptFormatar(entrada, secaoId, material) {
-  const secao = secaoPorId(secaoId);
+  const secao = secaoPorId(entrada, secaoId);
   return {
     sistema: regras(entrada),
     usuario: `${contexto(entrada)}
@@ -194,7 +197,7 @@ Material da parte "${secao.etapa}" [secao:${secao.id}]:
 ${JSON.stringify(material)}
 
 Transforme este material em slides didáticos e dinâmicos para apresentar em sala.
-Use ${TIPOS_POR_SECAO[secao.id]}
+Use ${secao.slides || TIPOS_POR_SECAO[secao.id]}
 Regras:
 - Use só o conteúdo do material; não invente informação nova.
 - No máximo 4 tópicos por slide, cada um com até 12 palavras.
@@ -224,7 +227,7 @@ Quantidade: ${multipla ? '6' : '2'} questões, a menos que o pedido do professor
 (se o professor pedir só ${multipla ? 'questões discursivas' : 'questões de múltipla escolha'}, devolva a lista vazia).
 Misture os níveis fácil, médio e difícil e contextualize parte das questões.
 ${multipla ? 'Cada questão tem 5 alternativas (A a E) e só uma correta; use os erros comuns para criar alternativas plausíveis.' : 'Cada questão pede desenvolvimento; a resposta final é curta.'}
-Cada questão tem resolução completa (passos curtos).
+${baseDaMateria(entrada.materia).prova || ''}Cada questão tem resolução completa (passos curtos).
 
 Formato do JSON:
 {
@@ -252,7 +255,9 @@ export function promptResolver(questoes, entrada) {
   }));
   return {
     sistema: regras(entrada),
-    usuario: `Resolva cada questão abaixo com cuidado, fazendo as contas passo a passo mentalmente.
+    usuario: `${marcaDaMateria(entrada)}\n${materiaPorId(entrada?.materia)?.id === MATERIA_PADRAO || !entrada?.materia
+      ? 'Resolva cada questão abaixo com cuidado, fazendo as contas passo a passo mentalmente.'
+      : 'Responda cada questão abaixo com cuidado, usando só o que o enunciado e o conhecimento da matéria permitem.'}
 
 ${JSON.stringify(semGabarito)}
 
@@ -265,8 +270,9 @@ Formato do JSON:
 export function promptComparar(pares, entrada) {
   return {
     sistema: regras(entrada),
-    usuario: `Para cada item, diga se as duas respostas finais são matematicamente equivalentes
-(ex.: "x = 2" e "2", "1/2" e "0,5" são equivalentes).
+    usuario: `${marcaDaMateria(entrada)}\n${!entrada?.materia || entrada.materia === MATERIA_PADRAO
+      ? 'Para cada item, diga se as duas respostas finais são matematicamente equivalentes\n(ex.: "x = 2" e "2", "1/2" e "0,5" são equivalentes).'
+      : 'Para cada item, diga se as duas respostas dizem essencialmente a mesma coisa (mesma ideia central ou mesmo valor com a mesma grandeza e unidade).\nRespostas que diferem em fato, valor, unidade ou conclusão NÃO são equivalentes.'}
 
 ${JSON.stringify(pares)}
 
@@ -288,7 +294,7 @@ const ARTIGO_POR_SECAO = {
 
 /** Texto de UMA parte da aula no formato de artigo-tutorial (como os de portais educacionais). */
 export function promptArtigo(entrada, plano, secaoId, material, slides) {
-  const secao = secaoPorId(secaoId);
+  const secao = secaoPorId(entrada, secaoId);
   return {
     sistema: regras(entrada),
     usuario: `${contexto(entrada)}
@@ -300,7 +306,7 @@ Slides desta parte (resumo do que foi apresentado): ${JSON.stringify((slides || 
 Escreva a parte "${secao.titulo}" de uma AULA ONLINE em formato de artigo-tutorial, para o aluno ler sozinho.
 Use o material e os slides como base e aprofunde a explicação, sem inventar conteúdo fora do assunto.
 Linguagem clara, amigável e direta (fale com o aluno usando "você"), sem exageros nem personagens.
-Inclua: ${ARTIGO_POR_SECAO[secao.id]}
+Inclua: ${secao.artigo || ARTIGO_POR_SECAO[secao.id]}
 Tipos de caixa: "dica", "atencao", "curiosidade", "definicao".
 
 Formato do JSON:
@@ -351,7 +357,9 @@ Crie atividades rápidas e simples para o aluno fixar o assunto [jogos].
 - "quiz": 5 perguntas de múltipla escolha (4 alternativas), "correta" é o índice da alternativa certa (0 a 3), com explicação curta.
 - "verdadeiro_falso": 4 afirmações (misture verdadeiras e falsas), com explicação curta.
 - "pares": 4 ou 5 pares para associar (termo ↔ significado ou fórmula ↔ nome).
-- "desafios": 2 ou 3 perguntas de conta com resposta NUMÉRICA (número puro, use ponto decimal) e uma dica.
+${materiaPorId(entrada.materia)?.exatas || !entrada.materia
+    ? '- "desafios": 2 ou 3 perguntas de conta com resposta NUMÉRICA (número puro, use ponto decimal; a unidade vai na pergunta) e uma dica.'
+    : '- "desafios": devolva a lista vazia (esta matéria não tem perguntas de conta).'}
 Confira cada resposta.
 
 Formato do JSON:
@@ -411,7 +419,7 @@ Formato do JSON:
 // ---------- regerar só uma parte ----------
 
 const CAMPOS_TIPO = {
-  conteudo: '"titulo", "topicos" (até 4), "destaque" (opcional), "formula" (opcional, LaTeX sem $)',
+  conteudo: '"titulo", "topicos" (até 4), "destaque" (opcional), "formula" (opcional, LaTeX sem $; só em matérias de fórmulas)',
   exemplo: '"titulo", "enunciado", "passos" (lista), "resposta"',
   exercicio: '"titulo", "enunciado", "resposta"',
 };
@@ -445,6 +453,7 @@ Questão atual (o professor quer trocar): ${JSON.stringify({ enunciado: questao.
 ${pedido ? `Pedido do professor: """${pedido}"""` : 'Crie outra questão do mesmo tipo e nível, sobre o mesmo conteúdo.'}
 
 Crie UMA questão ${multipla ? 'de múltipla escolha (5 alternativas, só uma correta)' : 'discursiva'} com resolução completa. Confira a resposta.
+${baseDaMateria(entrada.materia).prova || ''}
 
 Formato do JSON:
 { "questao": { "tipo": "${questao.tipo}", "nivel": "fácil|médio|difícil", "enunciado": "string", "alternativas": ${multipla ? '["A","B","C","D","E"]' : '[]'}, "resposta": "${multipla ? 'letra' : 'resposta final curta'}", "resolucao": ["passo"] } }`,
