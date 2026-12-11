@@ -10,7 +10,10 @@ import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
 import { resumirResultados } from '../lib/resultados.js';
-import { validarEntrada, ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS } from '../public/core/gerador.js';
+import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula } from '../public/core/gerador.js';
+import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc } from '../lib/validacao.js';
+import { IDS_MATERIAS, MATERIA_PADRAO, TODAS_AS_SERIES, parteDisponivel, nomeMateria, etapaDaSerie } from '../public/core/catalogo.js';
+import { habilidadesDe, textoCurto, FONTE_BNCC } from '../public/core/bncc.js';
 import { ErroLLM } from '../public/core/llm.js';
 import { dadosDaPagina } from '../public/core/interativa.js';
 import { criarVersoes } from '../public/core/versoes.js';
@@ -68,7 +71,15 @@ function segredoInterno(req) {
   return esperado.length > 0 && esperado.length === recebido.length && timingSafeEqual(esperado, recebido);
 }
 
-const entradaDaAula = (a) => ({ serie: String(a.serie), assunto: a.assunto, observacoes: a.observacoes || '', nivel: a.nivel });
+/** Filtros de lista (?materia=&serie=): valor fora do catálogo é ignorado. */
+const filtroMateria = (v) => (IDS_MATERIAS.includes(v) ? v : null);
+const filtroSerie = (v) => (TODAS_AS_SERIES.includes(Number(v)) ? Number(v) : null);
+const filtroHabilidade = (v) => (/^E[FM][0-9A-Z]{6,8}$/.test(String(v || '').toUpperCase()) ? String(v).toUpperCase() : null);
+
+const DIFICULDADES = ['fácil', 'médio', 'difícil'];
+
+/** Campos de matéria de uma aula (aulas antigas: Matemática do Ensino Médio). */
+const camposDeMateria = (a) => ({ etapa: a.etapa || etapaDaSerie(a.serie), materia: a.materia || MATERIA_PADRAO, habilidades: a.habilidades || [] });
 
 /** Lê os arquivos da página interativa do disco (no servidor). */
 const lerArquivoDaPagina = (caminho) => readFile(new URL(`../public/interativa/${caminho}`, import.meta.url), 'utf8');
@@ -108,7 +119,16 @@ rota('POST', 'login-demo', async ({ corpo }) => {
   return db.loginMemoria(email);
 });
 
-rota('GET', 'bncc', async () => ({ habilidades: await db.listarBncc() }));
+// habilidades oficiais da BNCC de uma matéria numa série (?materia=historia&serie=7)
+rota('GET', 'bncc', async ({ query }) => {
+  const { materia, serie } = validarConsultaBncc(query);
+  return {
+    materia,
+    serie,
+    fonte: FONTE_BNCC,
+    habilidades: habilidadesDe({ materia, serie }).map((h) => ({ codigo: h.codigo, texto: h.texto, resumo: textoCurto(h), componente: h.componente, competencia: h.competencia })),
+  };
+});
 
 // worker: só chamadas internas com o segredo
 rota('POST', 'worker', async ({ req, corpo }) => {
@@ -149,28 +169,33 @@ rota('GET', 'aulas', async ({ usuario, query }) => ({
     turmaId: query.turma ? id(query.turma) : null,
     bimestre: query.bimestre ? inteiro(query.bimestre, 1, 4) : null,
     busca: texto(query.busca, 60),
+    materia: filtroMateria(query.materia),
+    serie: filtroSerie(query.serie),
   }),
 }));
 
 rota('POST', 'aulas', async ({ usuario, corpo }) => {
-  const entrada = validarEntrada(corpo);
-  const turma = await turmaDoProfessor(corpo.turma_id, usuario);
+  const entrada = validarNovaAula(corpo);
+  const turma = await turmaDoProfessor(entrada.turma_id, usuario);
   let sequencia = null;
-  if (corpo.sequencia_id) {
-    sequencia = await db.obterSequencia(id(corpo.sequencia_id));
+  if (entrada.sequencia_id) {
+    sequencia = await db.obterSequencia(entrada.sequencia_id);
     if (!sequencia || sequencia.professor_id !== usuario.id) throw naoEncontrado('Sequência');
   }
   const aula = await db.criarAula({
     professor_id: usuario.id,
     turma_id: turma?.id || null,
+    etapa: entrada.etapa,
     serie: Number(entrada.serie),
+    materia: entrada.materia,
+    habilidades: entrada.habilidades,
     assunto: entrada.assunto,
     observacoes: entrada.observacoes,
     nivel: entrada.nivel,
-    bimestre: inteiro(corpo.bimestre, 1, 4),
+    bimestre: entrada.bimestre,
   });
   if (sequencia) {
-    const ordem = inteiro(corpo.ordem, 1, 20);
+    const ordem = entrada.ordem;
     const itens = sequencia.itens.map((i) => (i.ordem === ordem ? { ...i, aula_id: aula.id } : i));
     await db.atualizarSequencia(sequencia.id, { itens });
   }
@@ -216,6 +241,8 @@ rota('POST', 'aulas/:id/gerar', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
   const tipo = corpo.tipo;
   if (!['plano', 'slides', 'prova', 'interativa'].includes(tipo)) throw new ErroHttp(400, 'Tipo inválido.');
+  const materia = aula.materia || MATERIA_PADRAO;
+  if (!parteDisponivel(materia, tipo)) throw new ErroHttp(409, `Esta parte ainda está em preparação para ${nomeMateria(materia, aula.etapa)}.`);
   const ativas = await db.tarefasAtivas({ aulaId: aula.id });
   const mesma = ativas.find((t) => t.tipo === tipo);
   if (mesma) return { tarefa: mesma };
@@ -246,7 +273,7 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
   if (!NIVEIS_VALIDOS.includes(nivel)) throw new ErroHttp(400, 'Nível inválido.');
   const mesmaVersao = nivel === aula.nivel;
   const nova = await db.criarAula({
-    professor_id: usuario.id, turma_id: aula.turma_id, serie: aula.serie, assunto: aula.assunto, observacoes: aula.observacoes,
+    professor_id: usuario.id, turma_id: aula.turma_id, serie: aula.serie, ...camposDeMateria(aula), assunto: aula.assunto, observacoes: aula.observacoes,
     nivel, bimestre: aula.bimestre, titulo: mesmaVersao ? `${aula.titulo || aula.assunto} (cópia)` : null,
     estado: mesmaVersao ? aula.estado : {}, origem_id: aula.id,
   });
@@ -284,6 +311,7 @@ rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => 
   await db.atualizarAula(aula.id, { estado });
   await db.inserirQuestoes([{
     professor_id: usuario.id, aula_id: aula.id, serie: aula.serie, assunto: aula.assunto, tipo: questao.tipo, nivel: questao.nivel || null,
+    etapa: camposDeMateria(aula).etapa, materia: camposDeMateria(aula).materia, habilidades: (estado.plano?.habilidades_bncc || []).map((h) => h.codigo).slice(0, 3),
     enunciado: questao.enunciado, alternativas: questao.alternativas, resposta: questao.resposta, resolucao: questao.resolucao,
   }]).catch(() => {});
   return { questao, provedor };
@@ -369,16 +397,9 @@ rota('GET', 'turmas', async ({ usuario }) => {
   return { turmas: turmas.map((t) => ({ ...t, aulas: aulas.filter((a) => a.turma_id === t.id).length })) };
 });
 
-rota('POST', 'turmas', async ({ usuario, corpo }) => {
-  const nome = texto(corpo.nome, 80);
-  if (!nome) throw new ErroHttp(400, 'Dê um nome para a turma.');
-  return {
-    turma: await db.criarTurma({
-      professor_id: usuario.id, nome, serie: inteiro(corpo.serie, 1, 3) || 1,
-      ano_letivo: inteiro(corpo.ano_letivo, 2000, 2100) || new Date().getFullYear(),
-    }),
-  };
-});
+rota('POST', 'turmas', async ({ usuario, corpo }) => ({
+  turma: await db.criarTurma({ professor_id: usuario.id, ...validarNovaTurma(corpo) }),
+}));
 
 rota('DELETE', 'turmas/:id', async ({ usuario, params }) => {
   const turma = await turmaDoProfessor(params.id, usuario);
@@ -403,9 +424,12 @@ rota('GET', 'turmas/:id/painel', async ({ usuario, params }) => {
 // ---------- banco de questões ----------
 rota('GET', 'questoes', async ({ usuario, query }) => ({
   questoes: await db.listarQuestoes(usuario.id, {
-    serie: query.serie ? inteiro(query.serie, 1, 3) : null,
+    serie: filtroSerie(query.serie),
     tipo: ['multipla', 'discursiva'].includes(query.tipo) ? query.tipo : null,
     busca: texto(query.busca, 60),
+    materia: filtroMateria(query.materia),
+    habilidade: filtroHabilidade(query.habilidade),
+    nivel: DIFICULDADES.includes(query.nivel) ? query.nivel : null,
   }),
 }));
 
@@ -418,13 +442,9 @@ rota('DELETE', 'questoes/:id', async ({ usuario, params }) => {
 rota('GET', 'sequencias', async ({ usuario }) => ({ sequencias: await db.listarSequencias(usuario.id) }));
 
 rota('POST', 'sequencias', async ({ usuario, corpo }) => {
-  const conteudos = texto(corpo.conteudos, 2000);
-  if (conteudos.length < 3) throw new ErroHttp(400, 'Informe os conteúdos do período.');
   const turma = await turmaDoProfessor(corpo.turma_id, usuario);
-  const sequencia = await db.criarSequencia({
-    professor_id: usuario.id, turma_id: turma?.id || null, serie: inteiro(corpo.serie, 1, 3) || turma?.serie || 1,
-    bimestre: inteiro(corpo.bimestre, 1, 4), conteudos, quantidade: inteiro(corpo.quantidade, 2, 20) || 8,
-  });
+  const dados = validarNovaSequencia(corpo, turma);
+  const sequencia = await db.criarSequencia({ professor_id: usuario.id, ...dados, turma_id: turma?.id || null });
   const tarefa = await iniciarTarefa({ tipo: 'sequencia', professorId: usuario.id, sequencia });
   return { sequencia, tarefa };
 });
@@ -469,7 +489,7 @@ rota('DELETE', 'sequencias/:id', async ({ usuario, params }) => {
 // ---------- comunidade ----------
 rota('GET', 'comunidade', async ({ usuario, query }) => {
   const [aulas, minhas] = await Promise.all([
-    db.listarComunidade({ serie: query.serie ? inteiro(query.serie, 1, 3) : null, busca: texto(query.busca, 60) }),
+    db.listarComunidade({ serie: filtroSerie(query.serie), busca: texto(query.busca, 60), materia: filtroMateria(query.materia) }),
     db.minhasCurtidas(usuario.id),
   ]);
   return {
@@ -493,7 +513,7 @@ rota('POST', 'comunidade/:id/curtir', async ({ usuario, params }) => {
 rota('POST', 'comunidade/:id/usar', async ({ usuario, params }) => {
   const origem = await aulaDaComunidade(params.id);
   const aula = await db.criarAula({
-    professor_id: usuario.id, serie: origem.serie, assunto: origem.assunto, observacoes: origem.observacoes, nivel: origem.nivel,
+    professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, observacoes: origem.observacoes, nivel: origem.nivel,
     titulo: origem.titulo, estado: origem.estado, origem_id: origem.id,
   });
   return { aula };
