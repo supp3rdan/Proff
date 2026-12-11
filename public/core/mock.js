@@ -171,8 +171,137 @@ const JOGOS = String.raw`{
 /** JSON de exemplo já interpretado (com o mesmo reparo de LaTeX do cliente real). */
 const ler = (texto) => JSON.parse(repararLatex(texto));
 
+// ---------------------------------------------------------------------------
+// Outras matérias. História do 7º ano tem uma aula de exemplo escrita à mão
+// (só fatos consolidados); as demais recebem um plano genérico montado a partir
+// do próprio pedido (etapas e habilidades da lista oficial que veio no prompt).
+// ---------------------------------------------------------------------------
+const HISTORIA_VISAO = {
+  tema: 'Grandes navegações',
+  resumo: 'Entre os séculos XV e XVI, navegadores europeus, sobretudo portugueses e espanhóis, abriram rotas pelo Atlântico, pelo Índico e pelo Pacífico. Essas viagens ligaram a Europa, a África, a Ásia e a América e transformaram o comércio, a política e a vida dos povos que já habitavam essas terras.',
+  conceitos_chave: ['Rotas comerciais e especiarias', 'Expansão marítima portuguesa e espanhola', 'Contato entre povos de quatro continentes', 'Interesses econômicos e religiosos'],
+  prerequisitos: ['Noção de século e de linha do tempo', 'Leitura de mapa-múndi'],
+  fontes: [
+    { tipo: 'documento', descricao: 'Trechos da carta de Pero Vaz de Caminha ao rei D. Manuel I sobre a chegada da frota de Cabral', referencia: 'Pero Vaz de Caminha, Carta a D. Manuel I, 1500' },
+    { tipo: 'mapa', descricao: 'Mapa-múndi atual para traçar as rotas de Dias, Colombo, Vasco da Gama e Cabral', referencia: '' },
+  ],
+  aplicacoes_reais: ['Origem de produtos que usamos até hoje (pimenta, canela, cravo)', 'Formação do território e da população do Brasil'],
+  erros_comuns: ['Achar que as terras estavam vazias antes da chegada dos europeus', 'Ver as navegações só do ponto de vista europeu'],
+  curiosidade: 'Africanos, árabes, indianos e chineses já navegavam e comerciavam pelo Oceano Índico muito antes da chegada de Vasco da Gama.',
+};
+
+const HISTORIA_PLANO = {
+  titulo: 'Grandes navegações: rotas, encontros e conflitos',
+  duracao: '2 aulas de 50 minutos',
+  habilidades_bncc: [{ codigo: 'EF07HI02' }, { codigo: 'EF07HI06' }],
+  objetivos: [
+    'Localizar no mapa as principais rotas das navegações portuguesas e espanholas dos séculos XV e XVI',
+    'Relacionar a busca por especiarias e metais preciosos aos interesses das monarquias europeias',
+    'Comparar as navegações no Atlântico e no Pacífico',
+    'Reconhecer que povos da América, da África e da Ásia já tinham suas próprias sociedades e rotas',
+  ],
+  conhecimentos_previos: ['Linha do tempo e séculos', 'Continentes e oceanos no mapa-múndi'],
+  recursos: ['Mapa-múndi impresso ou projetado', 'Trechos da carta de Pero Vaz de Caminha', 'Linha do tempo no quadro'],
+  etapas: [
+    { nome: 'Problematização', duracao: '10 min', descricao: 'Pergunta inicial: de onde vêm a pimenta e a canela da cozinha? Os alunos levantam hipóteses sobre como esses produtos chegavam à Europa há 500 anos.' },
+    { nome: 'Contextualização', duracao: '25 min', descricao: 'Linha do tempo no quadro: Bartolomeu Dias contorna o Cabo da Boa Esperança (1488), Colombo chega à América (1492), Vasco da Gama chega à Índia (1498) e a frota de Cabral chega ao Brasil (1500).' },
+    { nome: 'Análise de fontes históricas', duracao: '25 min', descricao: 'Em grupos, leitura de trechos da carta de Caminha: quem escreve, para quem, o que descreve e o que deixa de fora sobre os povos indígenas.' },
+    { nome: 'Atividade e debate', duracao: '30 min', descricao: 'Os grupos traçam as rotas no mapa e debatem: as navegações foram "descobrimento" ou encontro entre povos? Cada grupo apresenta um argumento.' },
+    { nome: 'Fechamento', duracao: '10 min', descricao: 'Síntese coletiva das causas e consequências das navegações e tarefa de casa.' },
+  ],
+  avaliacao: 'Participação no debate, mapa com as rotas e registro escrito da análise da carta.',
+  tarefa_casa: 'Escrever um parágrafo sobre as navegações do ponto de vista de um povo que já vivia na América, na África ou na Ásia.',
+  adaptacoes: 'Mapa com as rotas já pontilhadas e glossário com palavras como especiaria, caravela e monarquia.',
+};
+
+const marca = (texto, nome) => texto.match(new RegExp(`\\[${nome}:(\\w+)\\]`))?.[1] || null;
+const assuntoDoPedido = (texto) => texto.match(/Assunto: (.+?)\.\n/)?.[1]?.trim() || 'o tema da aula';
+const serieDoPedido = (texto) => texto.match(/Etapa e série: (\d)/)?.[1] || null;
+
+/** Códigos BNCC que o próprio pedido oferece: os escolhidos pelo professor ou os da lista oficial. */
+function codigosDoPedido(texto, n = 3) {
+  const escolhidos = texto.match(/use as habilidades escolhidas pelo professor: ([^\n]+)\./)?.[1];
+  if (escolhidos) return escolhidos.split(/,\s*/).slice(0, n);
+  return [...texto.matchAll(/^(E[FM][0-9A-Z]{6,8}):/gm)].map((m) => m[1]).slice(0, n);
+}
+
+const etapasDoPedido = (texto) => [...(texto.match(/com estes nomes: (.+)\./)?.[1] || '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+function visaoGenerica(texto) {
+  const assunto = assuntoDoPedido(texto);
+  return {
+    tema: assunto,
+    resumo: `Visão geral de exemplo sobre ${assunto} (modo demonstração, sem IA). Gere com uma chave de API para ter o conteúdo real.`,
+    conceitos_chave: [`Ideia central de ${assunto}`, 'Vocabulário do tema', 'Relação com o cotidiano dos alunos'],
+    prerequisitos: ['Conteúdos da série anterior ligados ao tema'],
+    aplicacoes_reais: ['Situações do dia a dia ligadas ao tema'],
+    erros_comuns: ['Confundir os conceitos principais'],
+    curiosidade: '',
+  };
+}
+
+function planoGenerico(texto) {
+  const assunto = assuntoDoPedido(texto);
+  const nomes = etapasDoPedido(texto);
+  const etapas = (nomes.length ? nomes : ['Introdução', 'Desenvolvimento', 'Prática', 'Fechamento']).map((nome, i, todas) => ({
+    nome,
+    duracao: i === 0 || i === todas.length - 1 ? '10 min' : `${Math.round(80 / Math.max(todas.length - 2, 1))} min`,
+    descricao: i === 0
+      ? `Pergunta motivadora sobre ${assunto}: os alunos contam o que já sabem.`
+      : i === todas.length - 1
+        ? 'Síntese coletiva das ideias principais e tarefa de casa.'
+        : `${nome}: o professor conduz a atividade sobre ${assunto} e os alunos registram no caderno.`,
+  }));
+  return {
+    titulo: assunto.charAt(0).toUpperCase() + assunto.slice(1),
+    duracao: '2 aulas de 50 minutos',
+    habilidades_bncc: [...codigosDoPedido(texto), 'EF00XX00'].map((codigo) => ({ codigo })),
+    objetivos: [`Compreender as ideias principais de ${assunto}`, `Relacionar ${assunto} ao cotidiano`, 'Registrar e comunicar o que aprendeu'],
+    conhecimentos_previos: ['Conteúdos anteriores ligados ao tema'],
+    recursos: ['Quadro', 'Caderno', 'Projetor (opcional)'],
+    etapas,
+    avaliacao: 'Observação da participação e do registro no caderno.',
+    tarefa_casa: `Pesquisar um exemplo de ${assunto} no dia a dia.`,
+    adaptacoes: 'Roteiro com perguntas guiadas e apoio visual para quem precisar.',
+  };
+}
+
+function sequenciaGenerica(texto) {
+  const conteudos = (texto.match(/Conteúdos do período \(informados pelo professor\): """([\s\S]*?)"""/)?.[1] || 'Conteúdos do período')
+    .split(/[\n;,]+/).map((c) => c.trim()).filter(Boolean).slice(0, 3);
+  const itens = conteudos.flatMap((c) => [
+    { assunto: c, objetivo: `Conhecer as ideias principais de ${c}`, observacoes: 'Partir do que a turma já sabe.' },
+    { assunto: `${c}: prática`, objetivo: `Aplicar o que foi visto sobre ${c}`, observacoes: 'Retomar a aula anterior.' },
+  ]);
+  itens.push({ assunto: 'Revisão e avaliação', objetivo: 'Consolidar os conteúdos do período', observacoes: 'Atividade com todos os temas.' });
+  return { titulo: `Sequência: ${conteudos.join(', ')}`, itens: itens.map((i, k) => ({ ordem: k + 1, ...i })) };
+}
+
+function planejamentoGenerico(texto) {
+  const conteudos = (texto.match(/Conteúdos do período \(informados pelo professor\): """([\s\S]*?)"""/)?.[1] || 'Conteúdos do período')
+    .split(/[\n;,]+/).map((c) => c.trim()).filter(Boolean).slice(0, 4);
+  return {
+    ementa: `Estudo de ${conteudos.join(', ')} (planejamento de exemplo do modo demonstração).`,
+    habilidades: [...codigosDoPedido(texto, 4), 'EF00XX00'].map((codigo) => ({ codigo })),
+    objetivos: conteudos.flatMap((c) => [`Compreender ${c}.`, `Relacionar ${c} ao cotidiano.`]).concat(['Comunicar o que aprendeu por escrito e oralmente.']),
+    conteudos: conteudos.map((c) => ({ tema: c, topicos: ['Conceitos principais', 'Exemplos', 'Atividades'] })),
+    competencias_gerais: [1, 2, 4],
+    avaliacao: ['Atividade escrita', 'Participação nas discussões', 'Trabalho em grupo'],
+    recuperacao: 'Retomada dos conteúdos com dificuldade seguida de nova atividade avaliativa.',
+  };
+}
+
 export function respostaSimulada(tarefa, usuario) {
   const texto = String(usuario);
+  const materia = marca(texto, 'materia') || 'matematica';
+  // os exemplos de Matemática prontos são do Ensino Médio; o Fundamental usa o genérico
+  if (materia !== 'matematica' || Number(serieDoPedido(texto)) >= 6) {
+    const historia7 = materia === 'historia' && serieDoPedido(texto) === '7' && /navega/i.test(assuntoDoPedido(texto));
+    if (tarefa === 'visao') return JSON.stringify(historia7 ? HISTORIA_VISAO : visaoGenerica(texto));
+    if (tarefa === 'plano') return JSON.stringify(historia7 ? HISTORIA_PLANO : planoGenerico(texto));
+    if (tarefa === 'sequencia') return JSON.stringify(sequenciaGenerica(texto));
+    if (tarefa === 'planejamento') return JSON.stringify(planejamentoGenerico(texto));
+  }
   switch (tarefa) {
     case 'visao':
       return VISAO;

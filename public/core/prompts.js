@@ -6,17 +6,44 @@
 //   slides: para cada parte da aula, material didático → formatação em slides
 //   prova:  questões objetivas → questões discursivas → conferência do gabarito
 
-import { SECOES, roteiroParaPrompt, ETAPAS_DO_PLANO } from './estrutura.js?v=__VERSAO__';
+import { SECOES } from './estrutura.js?v=__VERSAO__';
 import { CATALOGO_VISUALIZACOES } from './interativa.js?v=__VERSAO__';
+import { etapaDaSerie, rotuloSerie, nomeMateria, materiaPorId, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
+import { habilidadePorCodigo, textoCurto } from './bncc.js?v=__VERSAO__';
+import { baseDaMateria, etapasDoPlano, roteiroDoPlano } from './prompt-base.js?v=__VERSAO__';
 
-const REGRAS_GERAIS = `Você é um professor experiente de Matemática do Ensino Médio no Brasil, alinhado à BNCC.
-Escreva em português do Brasil, com linguagem clara e adequada à série indicada.
-Responda SOMENTE com um objeto JSON válido, sem texto antes ou depois e sem blocos de código.
-Fórmulas em LaTeX: use $...$ para fórmulas no meio do texto e $$...$$ para fórmulas em destaque.
+const NOME_ETAPA = { fundamental: 'Ensino Fundamental (anos finais)', medio: 'Ensino Médio' };
+
+const REGRAS_LATEX = `Fórmulas em LaTeX: use $...$ para fórmulas no meio do texto e $$...$$ para fórmulas em destaque.
 Toda expressão matemática (incluindo \\frac, \\sqrt, índices como f_i e potências como x^2) deve estar dentro de $...$; nunca escreva LaTeX solto no texto.
-Dentro do JSON, escreva cada barra invertida do LaTeX dobrada (ex.: "\\\\frac{a}{b}").
+Dentro do JSON, escreva cada barra invertida do LaTeX dobrada (ex.: "\\\\frac{a}{b}").`;
+
+/**
+ * Regras do sistema para a matéria e a etapa da aula.
+ * Matemática: as mesmas regras de sempre (no Ensino Médio, o texto é idêntico ao anterior).
+ * Outras matérias: regras próprias (prompt-base.js), sem o prompt de Matemática.
+ */
+function regras(entrada = {}) {
+  const materia = materiaPorId(entrada.materia) ? entrada.materia : MATERIA_PADRAO;
+  const etapa = etapaDaSerie(entrada.serie) || 'medio';
+  const papel = `Você é um professor experiente de ${nomeMateria(materia, etapa)} do ${NOME_ETAPA[etapa]} no Brasil, alinhado à BNCC.
+Escreva em português do Brasil, com linguagem clara e adequada à série indicada.
+Responda SOMENTE com um objeto JSON válido, sem texto antes ou depois e sem blocos de código.`;
+  if (materia === 'matematica') {
+    return `${papel}
+${REGRAS_LATEX}
 Não use quebras de linha dentro das strings; quando precisar de várias linhas, use listas.
 Seja conciso. Confira cada cálculo antes de responder.`;
+  }
+  return [
+    papel,
+    materiaPorId(materia).exatas ? REGRAS_LATEX : 'Não use LaTeX nem cifrões para fórmulas (valores em reais são escritos como R$ 10,00).',
+    'Não use quebras de linha dentro das strings; quando precisar de várias linhas, use listas.',
+    'Nunca invente fontes, autores, obras, datas, leis, dados ou citações. Se não tiver certeza de uma informação, não a use; se ela for indispensável, escreva [CONFERIR] ao lado para o professor revisar.',
+    ...baseDaMateria(materia).regras,
+    'Seja conciso.',
+  ].join('\n');
+}
 
 // Ajustes por nível da turma (versões da mesma aula)
 const NIVEIS = {
@@ -25,14 +52,27 @@ const NIVEIS = {
   inclusao: 'INCLUSÃO (Desenho Universal para a Aprendizagem): frases curtas, uma ideia por vez, vocabulário simples, apoio visual e concreto, instruções passo a passo e mais tempo para as atividades.',
 };
 
-function contexto({ serie, assunto, observacoes, nivel }) {
-  let texto = `Série: ${serie}º ano do Ensino Médio.\nAssunto: ${assunto}.`;
+/** Etapa, série, matéria (com a marca [materia:id], usada também pela IA simulada) e habilidades escolhidas. */
+function cabecalhoTurma({ serie, materia }) {
+  const id = materiaPorId(materia) ? materia : MATERIA_PADRAO;
+  return `Etapa e série: ${rotuloSerie(serie, { longo: true })}.\nComponente curricular: ${nomeMateria(id, etapaDaSerie(serie))} [materia:${id}].`;
+}
+
+function contexto(entrada) {
+  const { assunto, observacoes, nivel, habilidades = [] } = entrada;
+  let texto = `${cabecalhoTurma(entrada)}\nAssunto: ${assunto}.`;
+  const escolhidas = habilidades.map(habilidadePorCodigo).filter(Boolean);
+  if (escolhidas.length) {
+    texto += `\nHabilidades da BNCC escolhidas pelo professor (a aula deve desenvolvê-las):\n${escolhidas.map((h) => `${h.codigo}: ${h.texto}`).join('\n')}`;
+  }
   if (NIVEIS[nivel]) texto += `\nNível da aula: ${NIVEIS[nivel]}`;
   if (observacoes) {
     texto += `\nPedido do professor (siga se for compatível com o assunto e com estas regras): """${observacoes}"""`;
   }
   return texto;
 }
+
+const listaBncc = (lista) => lista.map((h) => `${h.codigo}: ${textoCurto(h)}`).join('\n');
 
 const secaoPorId = (id) => SECOES.find((s) => s.id === id);
 
@@ -41,7 +81,7 @@ const secaoPorId = (id) => SECOES.find((s) => s.id === id);
 /** 1ª chamada: visão geral curta do tema, base para o plano, os slides e a prova. */
 export function promptVisaoGeral(entrada) {
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Faça uma visão geral CURTA do tema para preparar a aula (itens de no máximo uma linha).
@@ -52,7 +92,7 @@ Formato do JSON:
   "resumo": "2 ou 3 frases explicando o tema de forma simples",
   "conceitos_chave": ["string"],
   "prerequisitos": ["string"],
-  "formulas": [{ "latex": "LaTeX sem $", "significado": "string" }],
+  ${baseDaMateria(entrada.materia).visao},
   "aplicacoes_reais": ["string"],
   "erros_comuns": ["string"],
   "curiosidade": "string"
@@ -60,32 +100,38 @@ Formato do JSON:
   };
 }
 
-/** 2ª chamada: o plano de aula, a partir da visão geral. */
+/**
+ * 2ª chamada: o plano de aula, a partir da visão geral.
+ * @param {Array} [extras.bncc]  habilidades oficiais candidatas (já filtradas pela matéria, série e assunto)
+ */
 export function promptPlano(entrada, visao, { bncc = [], referencia = null } = {}) {
+  const escolhidas = (entrada.habilidades || []).filter((c) => habilidadePorCodigo(c));
+  const etapas = etapasDoPlano(entrada.materia);
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Visão geral do tema (use como base):
 ${JSON.stringify(visao || {})}
 
 Crie o plano de aula. Se o professor não indicar a duração, considere 2 aulas de 50 minutos.
-${bncc.length
-    ? `Em "habilidades_bncc", escolha de 1 a 3 códigos SOMENTE desta lista (os que mais combinam com o assunto):\n${bncc.map((h) => `${h.codigo}: ${h.resumo}`).join('\n')}`
-    : 'Cite códigos de habilidades da BNCC (formato EM13MATxxx) somente quando tiver certeza de que correspondem ao assunto.'}
+${escolhidas.length
+    ? `Em "habilidades_bncc", use as habilidades escolhidas pelo professor: ${escolhidas.join(', ')}.`
+    : bncc.length
+      ? `Em "habilidades_bncc", escolha de 1 a 3 códigos SOMENTE desta lista oficial (os que mais combinam com o assunto):\n${listaBncc(bncc)}`
+      : 'Deixe "habilidades_bncc" vazio.'}
 ${referencia ? `\nExemplo de plano bem avaliado por professores para um assunto parecido (use como referência de qualidade, sem copiar):\n${JSON.stringify({ titulo: referencia.titulo, objetivos: referencia.objetivos, etapas: referencia.etapas })}\n` : ''}
 A aula segue SEMPRE este roteiro, nesta ordem:
-${roteiroParaPrompt()}
-6. Fechamento: resumo das ideias principais e tarefa.
+${roteiroDoPlano(entrada.materia)}
 
-Em "etapas", use exatamente estas etapas, nesta ordem e com estes nomes: ${ETAPAS_DO_PLANO.map((e) => `"${e}"`).join(', ')}.
+Em "etapas", use exatamente estas etapas, nesta ordem e com estes nomes: ${etapas.map((e) => `"${e}"`).join(', ')}.
 Distribua o tempo entre elas e descreva, em 1 ou 2 frases, o que o professor faz e o que os alunos fazem.
 
 Formato do JSON:
 {
   "titulo": "string",
   "duracao": "string",
-  "habilidades_bncc": [{ "codigo": "EM13MAT...", "descricao": "string" }],
+  "habilidades_bncc": [{ "codigo": "código da lista" }],
   "objetivos": ["string"],
   "conhecimentos_previos": ["string"],
   "recursos": ["string"],
@@ -112,7 +158,7 @@ export function promptMaterial(entrada, plano, visao, secaoId) {
   const secao = secaoPorId(secaoId);
   const etapa = (plano?.etapas || []).find((e) => e.nome === secao.etapa);
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Visão geral do tema: ${JSON.stringify(visao || {})}
@@ -141,7 +187,7 @@ const TIPOS_POR_SECAO = {
 export function promptFormatar(entrada, secaoId, material) {
   const secao = secaoPorId(secaoId);
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Material da parte "${secao.etapa}" [secao:${secao.id}]:
@@ -167,7 +213,7 @@ Formato do JSON:
 export function promptQuestoes(entrada, plano, visao, tipo) {
   const multipla = tipo === 'multipla';
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Objetivos da aula: ${JSON.stringify(plano?.objetivos || [])}
@@ -197,7 +243,7 @@ Formato do JSON:
 }
 
 /** O verificador recebe as questões SEM o gabarito e resolve sozinho. */
-export function promptResolver(questoes) {
+export function promptResolver(questoes, entrada) {
   const semGabarito = questoes.map((q) => ({
     numero: q.numero,
     tipo: q.tipo,
@@ -205,7 +251,7 @@ export function promptResolver(questoes) {
     alternativas: q.alternativas,
   }));
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `Resolva cada questão abaixo com cuidado, fazendo as contas passo a passo mentalmente.
 
 ${JSON.stringify(semGabarito)}
@@ -216,9 +262,9 @@ Formato do JSON:
 }
 
 /** Compara respostas discursivas (o texto pode estar escrito de formas diferentes). */
-export function promptComparar(pares) {
+export function promptComparar(pares, entrada) {
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `Para cada item, diga se as duas respostas finais são matematicamente equivalentes
 (ex.: "x = 2" e "2", "1/2" e "0,5" são equivalentes).
 
@@ -244,7 +290,7 @@ const ARTIGO_POR_SECAO = {
 export function promptArtigo(entrada, plano, secaoId, material, slides) {
   const secao = secaoPorId(secaoId);
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Título da aula: ${plano?.titulo || entrada.assunto}
@@ -273,7 +319,7 @@ Formato do JSON:
 /** Escolhe visualizações interativas do catálogo (o código da página desenha). */
 export function promptVisualizacoes(entrada, plano, visao) {
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Título da aula: ${plano?.titulo || entrada.assunto}
@@ -294,7 +340,7 @@ Formato do JSON:
 /** Jogos de fixação bem simples (o código da página monta e corrige). */
 export function promptJogos(entrada, plano, visao) {
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Título da aula: ${plano?.titulo || entrada.assunto}
@@ -321,10 +367,10 @@ Formato do JSON:
 
 // ---------- planejamento do bimestre ----------
 
-export function promptSequencia({ serie, bimestre, conteudos, quantidade }) {
+export function promptSequencia({ serie, materia, bimestre, conteudos, quantidade }) {
   return {
-    sistema: REGRAS_GERAIS,
-    usuario: `Série: ${serie}º ano do Ensino Médio.${bimestre ? ` Bimestre: ${bimestre}º.` : ''}
+    sistema: regras({ serie, materia }),
+    usuario: `${cabecalhoTurma({ serie, materia })}${bimestre ? `\nBimestre: ${bimestre}º.` : ''}
 Conteúdos do período (informados pelo professor): """${conteudos}"""
 
 Monte uma sequência didática de ${quantidade} aulas encadeadas para esses conteúdos [sequencia].
@@ -340,25 +386,25 @@ Formato do JSON:
 }
 
 /** Planejamento detalhado do bimestre (padrão de planejamento escolar: habilidades, objetivos, conteúdos). */
-export function promptPlanejamento({ serie, bimestre, conteudos, itens = [], bncc = [] }) {
+export function promptPlanejamento({ serie, materia, bimestre, conteudos, itens = [], bncc = [] }) {
   return {
-    sistema: REGRAS_GERAIS,
-    usuario: `Série: ${serie}º ano do Ensino Médio.${bimestre ? ` Bimestre: ${bimestre}º.` : ''}
+    sistema: regras({ serie, materia }),
+    usuario: `${cabecalhoTurma({ serie, materia })}${bimestre ? `\nBimestre: ${bimestre}º.` : ''}
 Conteúdos do período (informados pelo professor): """${conteudos}"""
 Sequência de aulas já definida: ${JSON.stringify(itens.map((i) => ({ ordem: i.ordem, assunto: i.assunto })))}
 
 Escreva o planejamento do bimestre no padrão usado pelas escolas brasileiras [planejamento].
 - "ementa": 1 ou 2 frases com os grandes temas do período.
 - "habilidades": de 3 a 8 códigos SOMENTE desta lista oficial da BNCC (os que o período realmente trabalha):
-${bncc.map((h) => `${h.codigo}: ${h.resumo}`).join('\n')}
-- "objetivos": de 6 a 12 objetivos de aprendizagem, cada um começando com verbo no infinitivo (Compreender, Calcular, Resolver...), específicos dos conteúdos.
+${listaBncc(bncc)}
+- "objetivos": de 6 a 12 objetivos de aprendizagem, cada um começando com verbo no infinitivo (Compreender, Analisar, Identificar, Produzir...), específicos dos conteúdos.
 - "conteudos": de 2 a 6 temas, cada um com 3 a 10 tópicos curtos (como num sumário de livro didático).
 - "competencias_gerais": números (1 a 10) das competências gerais da BNCC mais mobilizadas no período (de 3 a 6).
 - "avaliacao": de 3 a 5 instrumentos de avaliação coerentes com os conteúdos (ex.: "Prova escrita com questões contextualizadas").
 - "recuperacao": 1 frase sobre como será a recuperação de conteúdo.
 
 Formato do JSON:
-{ "ementa": "string", "habilidades": [{ "codigo": "EM13MAT..." }], "objetivos": ["string"], "conteudos": [{ "tema": "string", "topicos": ["string"] }], "competencias_gerais": [1], "avaliacao": ["string"], "recuperacao": "string" }`,
+{ "ementa": "string", "habilidades": [{ "codigo": "código da lista" }], "objetivos": ["string"], "conteudos": [{ "tema": "string", "topicos": ["string"] }], "competencias_gerais": [1], "avaliacao": ["string"], "recuperacao": "string" }`,
   };
 }
 
@@ -374,7 +420,7 @@ const CAMPOS_TIPO = {
 export function promptRegerarSlide(entrada, slide, material, pedido) {
   const tipo = CAMPOS_TIPO[slide.tipo] ? slide.tipo : 'conteudo';
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Material desta parte da aula: ${JSON.stringify(material || {})}
@@ -392,7 +438,7 @@ Formato do JSON: { "slide": { "tipo": "${tipo}", ... } }`,
 export function promptRegerarQuestao(entrada, questao, pedido) {
   const multipla = questao.tipo === 'multipla';
   return {
-    sistema: REGRAS_GERAIS,
+    sistema: regras(entrada),
     usuario: `${contexto(entrada)}
 
 Questão atual (o professor quer trocar): ${JSON.stringify({ enunciado: questao.enunciado, alternativas: questao.alternativas, nivel: questao.nivel })}

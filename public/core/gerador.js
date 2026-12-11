@@ -18,6 +18,10 @@ import {
 } from './prompts.js?v=__VERSAO__';
 import { validarArtigoSecao, validarVisualizacoes, validarJogos } from './interativa.js?v=__VERSAO__';
 import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
+import {
+  IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
+} from './catalogo.js?v=__VERSAO__';
+import { habilidadesDe, relevantes, competenciaEspecifica } from './bncc.js?v=__VERSAO__';
 
 export { montarApresentacao } from './estrutura.js?v=__VERSAO__';
 
@@ -28,23 +32,55 @@ const SECOES_COM_CONTAS = ['aplicacoes', 'pratica'];
 
 export class ErroEntrada extends Error {}
 
-export function validarEntrada(corpo) {
+export const NIVEIS_VALIDOS = ['regular', 'reforco', 'avancado', 'inclusao'];
+export const LIMITES = { assunto: 150, observacoes: 1500, habilidades: 3 };
+
+/**
+ * Confere etapa, série, matéria e habilidades contra o catálogo e a BNCC oficial.
+ * Sem etapa/matéria (clientes antigos), vale a etapa da série e Matemática.
+ */
+export function validarTurmaEMateria(corpo) {
   const serie = String(corpo?.serie ?? '').trim();
+  const etapa = String(corpo?.etapa || etapaDaSerie(serie) || '');
+  const materia = String(corpo?.materia || MATERIA_PADRAO);
+  if (!etapaDaSerie(serie)) throw new ErroEntrada('Escolha a série: 6º ao 9º ano ou 1ª a 3ª série.');
+  if (!IDS_ETAPAS.includes(etapa)) throw new ErroEntrada('Escolha a etapa: Fundamental 2 ou Ensino Médio.');
+  if (etapaDaSerie(serie) !== etapa) throw new ErroEntrada(etapa === 'medio' ? 'Escolha a série (1ª, 2ª ou 3ª).' : 'Escolha o ano (6º ao 9º).');
+  if (!materiaPorId(materia)) throw new ErroEntrada('Escolha a matéria.');
+  if (!materiaNaEtapa(materia, etapa)) throw new ErroEntrada(`${nomeMateria(materia)} não faz parte do ${etapaPorId(etapa).nome}.`);
+  return { etapa, serie, materia };
+}
+
+export function validarEntrada(corpo) {
+  const { etapa, serie, materia } = validarTurmaEMateria(corpo);
   const assunto = String(corpo?.assunto ?? '').trim();
   const observacoes = String(corpo?.observacoes ?? '').trim();
   const nivel = String(corpo?.nivel || 'regular');
 
-  if (!['1', '2', '3'].includes(serie)) throw new ErroEntrada('Escolha a série (1º, 2º ou 3º ano).');
   if (!assunto) throw new ErroEntrada('Informe o assunto.');
-  if (assunto.length > 150) throw new ErroEntrada('O assunto deve ter no máximo 150 caracteres.');
-  if (observacoes.length > 1500) throw new ErroEntrada('As observações devem ter no máximo 1500 caracteres.');
-
+  if (assunto.length > LIMITES.assunto) throw new ErroEntrada(`O assunto deve ter no máximo ${LIMITES.assunto} caracteres.`);
+  if (observacoes.length > LIMITES.observacoes) throw new ErroEntrada(`As observações devem ter no máximo ${LIMITES.observacoes} caracteres.`);
   if (!NIVEIS_VALIDOS.includes(nivel)) throw new ErroEntrada('Nível inválido.');
 
-  return { serie, assunto, observacoes, nivel };
+  const pedidas = [...new Set((Array.isArray(corpo?.habilidades) ? corpo.habilidades : []).map((c) => String(c).trim().toUpperCase()))];
+  if (pedidas.length > LIMITES.habilidades) throw new ErroEntrada(`Escolha no máximo ${LIMITES.habilidades} habilidades da BNCC.`);
+  const oficiais = new Set(habilidadesDe({ materia, serie }).map((h) => h.codigo));
+  const fora = pedidas.filter((c) => !oficiais.has(c));
+  if (fora.length) throw new ErroEntrada(`Habilidade fora da BNCC de ${nomeMateria(materia, etapa)} nesta série: ${fora.join(', ')}.`);
+
+  return { etapa, serie, materia, habilidades: pedidas, assunto, observacoes, nivel };
 }
 
-export const NIVEIS_VALIDOS = ['regular', 'reforco', 'avancado', 'inclusao'];
+/** Entrada dos prompts a partir de uma aula salva (aulas antigas: Matemática do Ensino Médio). */
+export const entradaDaAula = (a) => ({
+  etapa: a.etapa || etapaDaSerie(a.serie) || 'medio',
+  serie: String(a.serie),
+  materia: a.materia || MATERIA_PADRAO,
+  habilidades: Array.isArray(a.habilidades) ? a.habilidades : [],
+  assunto: a.assunto,
+  observacoes: a.observacoes || '',
+  nivel: a.nivel || 'regular',
+});
 
 // ---------- plano: visão geral → plano ----------
 
@@ -55,17 +91,20 @@ export async function gerarVisaoGeral(llm, entrada) {
 
 /**
  * @param {object} [extras]
- * @param {Array<{codigo, resumo}>} [extras.bncc]  lista oficial: a IA escolhe dela e o código confere
+ * @param {Array<{codigo, texto}>} [extras.bncc]  lista oficial (padrão: BNCC da matéria na série)
  * @param {object} [extras.referencia]  plano bem avaliado de assunto parecido (exemplo de qualidade)
  */
 export async function gerarPlano(llm, entrada, visao, extras = {}) {
-  const { dados, provedor } = await llm.gerarJSON({ ...promptPlano(entrada, visao, extras), tarefa: 'plano', perfil: 'texto' });
-  if (!Array.isArray(dados.etapas)) throw new Error('Plano gerado sem etapas.');
-  if (extras.bncc?.length) dados.habilidades_bncc = conferirBncc(dados.habilidades_bncc, extras.bncc);
+  const lista = extras.bncc || habilidadesDe(entrada);
+  // a IA vê só as habilidades que mais combinam com o assunto (menos tokens); a conferência usa a lista toda
+  const candidatas = relevantes(lista, `${entrada.assunto} ${entrada.observacoes || ''}`, 20);
+  const { dados, provedor } = await llm.gerarJSON({ ...promptPlano(entrada, visao, { ...extras, bncc: candidatas }), tarefa: 'plano', perfil: 'texto' });
+  if (!Array.isArray(dados.etapas) || !dados.etapas.length) throw new Error('Plano gerado sem etapas.');
+  dados.habilidades_bncc = conferirBncc([...(entrada.habilidades || []).map((codigo) => ({ codigo })), ...(dados.habilidades_bncc || [])], lista);
   return { plano: dados, provedor };
 }
 
-/** Mantém só códigos que existem na lista oficial, com a descrição da lista. */
+/** Mantém só códigos que existem na lista oficial, com o texto oficial da habilidade. */
 export function conferirBncc(habilidades, lista, maximo = 3) {
   const porCodigo = new Map(lista.map((h) => [h.codigo, h]));
   const vistos = new Set();
@@ -73,7 +112,10 @@ export function conferirBncc(habilidades, lista, maximo = 3) {
     .map((h) => String(h?.codigo || '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
     .filter((c) => porCodigo.has(c) && !vistos.has(c) && vistos.add(c))
     .slice(0, maximo)
-    .map((c) => ({ codigo: c, descricao: porCodigo.get(c).resumo, ...(porCodigo.get(c).competencia ? { competencia: porCodigo.get(c).competencia } : {}) }));
+    .map((c) => {
+      const h = porCodigo.get(c);
+      return { codigo: c, descricao: h.texto || h.resumo, ...(h.competencia ? { competencia: h.competencia } : {}), ...(h.componente ? { componente: h.componente } : {}) };
+    });
 }
 
 // ---------- slides: para cada parte, material → formatação ----------
@@ -156,13 +198,13 @@ export async function gerarProva(llm, entrada, plano, visao) {
   const objetivas = await gerarQuestoes(llm, entrada, plano, visao, 'multipla');
   const discursivas = await gerarQuestoes(llm, entrada, plano, visao, 'discursiva');
   const prova = montarProva([...objetivas.questoes, ...discursivas.questoes], plano, entrada);
-  const { questoes, verificacao } = await conferirProva(llm, prova.questoes);
+  const { questoes, verificacao } = await conferirProva(llm, prova.questoes, { entrada });
   return { prova: { ...prova, questoes }, verificacao, provedor: objetivas.provedor };
 }
 
-async function verificarGabarito(llm, questoes, { compararSimbolico } = {}) {
+async function verificarGabarito(llm, questoes, { compararSimbolico, entrada } = {}) {
   const { dados, provedor } = await llm.gerarJSON({
-    ...promptResolver(questoes),
+    ...promptResolver(questoes, entrada),
     tarefa: 'resolver',
     perfil: 'matematica',
     comecarPor: 1,
@@ -205,7 +247,7 @@ async function verificarGabarito(llm, questoes, { compararSimbolico } = {}) {
 
   if (pendentes.length) {
     const { dados: comp } = await llm.gerarJSON({
-      ...promptComparar(pendentes),
+      ...promptComparar(pendentes, entrada),
       tarefa: 'comparar',
       perfil: 'matematica',
       temperatura: 0,
@@ -275,9 +317,9 @@ export async function gerarJogos(llm, entrada, plano, visao) {
 
 // ---------- bimestre ----------
 
-export async function gerarSequencia(llm, { serie, bimestre, conteudos, quantidade }) {
+export async function gerarSequencia(llm, { serie, materia = MATERIA_PADRAO, bimestre, conteudos, quantidade }) {
   const { dados, provedor } = await llm.gerarJSON({
-    ...promptSequencia({ serie, bimestre, conteudos, quantidade }),
+    ...promptSequencia({ serie, materia, bimestre, conteudos, quantidade }),
     tarefa: 'sequencia',
     temperatura: 0.4,
     perfil: 'texto',
@@ -292,10 +334,14 @@ export async function gerarSequencia(llm, { serie, bimestre, conteudos, quantida
   return { titulo: texto(dados.titulo, 120) || 'Sequência didática', itens, provedor };
 }
 
-/** Planejamento detalhado do bimestre: só códigos BNCC da lista oficial, listas limpas e com tamanho limitado. */
-export async function gerarPlanejamento(llm, { serie, bimestre, conteudos, itens }, bncc) {
+/**
+ * Planejamento detalhado do bimestre: só códigos BNCC da lista oficial, listas limpas e com tamanho limitado.
+ * `bncc` é a lista oficial da matéria na série; a IA recebe só as que mais combinam com os conteúdos.
+ */
+export async function gerarPlanejamento(llm, { serie, materia = MATERIA_PADRAO, bimestre, conteudos, itens }, bncc = habilidadesDe({ materia, serie })) {
+  const candidatas = relevantes(bncc, `${conteudos} ${(itens || []).map((i) => i.assunto).join(' ')}`, 30);
   const { dados, provedor } = await llm.gerarJSON({
-    ...promptPlanejamento({ serie, bimestre, conteudos, itens, bncc }),
+    ...promptPlanejamento({ serie, materia, bimestre, conteudos, itens, bncc: candidatas }),
     tarefa: 'planejamento',
     temperatura: 0.3,
     perfil: 'texto',
@@ -313,10 +359,19 @@ export function validarPlanejamento(dados, bncc) {
     .slice(0, 8);
   const competenciasGerais = [...new Set((Array.isArray(dados?.competencias_gerais) ? dados.competencias_gerais : [])
     .map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 10))].sort((a, b) => a - b);
+  // competências específicas: só as áreas do Ensino Médio numeram as habilidades por competência
+  // (área = componente da 1ª habilidade com competência; listas antigas sem componente eram de Matemática)
+  const comCompetencia = habilidades.filter((h) => h.competencia);
+  const area = comCompetencia.length ? (comCompetencia[0].componente || 'MAT') : null;
+  const numeros = [...new Set(comCompetencia.filter((h) => (h.componente || 'MAT') === area).map((h) => h.competencia))].sort((a, b) => a - b);
   const planejamento = {
     ementa: texto(dados?.ementa, 600),
     habilidades,
-    competencias_especificas: [...new Set(habilidades.map((h) => h.competencia).filter(Boolean))].sort((a, b) => a - b),
+    competencias_especificas: numeros,
+    ...(area ? {
+      area_competencias: area,
+      competencias_especificas_texto: Object.fromEntries(numeros.map((n) => [n, competenciaEspecifica(area, n)]).filter(([, t]) => t)),
+    } : {}),
     objetivos: lista(dados?.objetivos, 300, 15),
     conteudos,
     competencias_gerais: competenciasGerais,
