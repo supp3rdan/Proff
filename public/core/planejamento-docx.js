@@ -1,6 +1,7 @@
-// Documento .docx do planejamento do bimestre, no formato de tabela usado pelas escolas:
+// Documento .docx do planejamento do bimestre (ou do ano letivo), no formato de tabela usado pelas escolas:
 // ficha de identificação (área, série, ementa, competências, avaliação) e a tabela do bimestre
 // com HABILIDADES (BNCC) | OBJETIVOS DE APRENDIZAGEM | CONTEÚDOS, mais a sequência de aulas.
+// Anual (detalhes.abrangencia === 'anual'): a mesma tabela repetida para o 1º ao 4º bimestre.
 // Função pura: recebe a biblioteca `docx` (no navegador, window.docx da CDN; nos testes, o pacote npm).
 
 import { rotuloSerie, nomeMateria, areaDaMateria, etapaDaSerie, etapaPorId, MATERIA_PADRAO } from './catalogo.js?v=__VERSAO__';
@@ -113,8 +114,10 @@ export function removerPastasDoZip(bytes) {
   return saida;
 }
 
+export const ehAnual = (s) => s?.detalhes?.abrangencia === 'anual';
+
 export function nomeArquivoPlanejamento(s) {
-  const base = `Planejamento ${s.bimestre ? `${s.bimestre}º bimestre ` : ''}${rotuloSerie(s.serie)} - ${s.titulo || nomeMateria(s.materia || MATERIA_PADRAO)}`;
+  const base = `Planejamento ${ehAnual(s) ? 'anual ' : s.bimestre ? `${s.bimestre}º bimestre ` : ''}${rotuloSerie(s.serie)} - ${s.titulo || nomeMateria(s.materia || MATERIA_PADRAO)}`;
   return `${base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .ºª-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 90)}.docx`;
 }
 
@@ -125,13 +128,14 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
     BorderStyle, LevelFormat, VerticalAlign, PageBreak,
   } = docx;
 
-  const p = sequencia.detalhes?.planejamento || {};
+  const anual = ehAnual(sequencia);
+  const p = (anual ? sequencia.detalhes?.planejamento_anual : sequencia.detalhes?.planejamento) || {};
   const cab = sequencia.detalhes?.cabecalho || {};
   const etapa = sequencia.etapa || etapaDaSerie(sequencia.serie);
   const materia = sequencia.materia || MATERIA_PADRAO;
   const componente = nomeMateria(materia, etapa);
   const serie = rotuloSerie(sequencia.serie, { longo: true });
-  const bimestre = sequencia.bimestre ? `${ordinal(sequencia.bimestre)} BIMESTRE` : 'BIMESTRE';
+  const bimestre = anual ? 'ANO LETIVO' : sequencia.bimestre ? `${ordinal(sequencia.bimestre)} BIMESTRE` : 'BIMESTRE';
   const itens = sequencia.itens || [];
 
   const FONTE = 'Arial Narrow';
@@ -177,9 +181,11 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
     columnWidths: [L1, L2, L3, L4],
     rows: [
       new TableRow({ children: [rotulo('Área do conhecimento'), celula(par(run(areaDaMateria(materia, etapa), { bold: true })), L2), rotulo('Ano/Série', L3), celula(par(run(serie, { bold: true })), L4)] }),
-      new TableRow({ children: [rotulo('Componente curricular'), celula(componente, L2), rotulo('Bimestre', L3), celula(sequencia.bimestre ? ordinal(sequencia.bimestre) : '—', L4)] }),
+      new TableRow({ children: [rotulo('Componente curricular'), celula(componente, L2), rotulo(anual ? 'Período' : 'Bimestre', L3), celula(anual ? 'Ano letivo' : sequencia.bimestre ? ordinal(sequencia.bimestre) : '—', L4)] }),
       new TableRow({ children: [rotulo('Professor(a)'), celula(cab.professor || '', L2), rotulo('Turma', L3), celula(cab.turma || '', L4)] }),
-      linhaLarga('Carga horária', `${itens.length || sequencia.quantidade} aulas no bimestre`),
+      anual
+        ? linhaLarga('Organização', `4 bimestres · ${p.cobertura ? `${p.cobertura.usadas} de ${p.cobertura.total} habilidades da BNCC da série previstas no ano` : ''}`)
+        : linhaLarga('Carga horária', `${itens.length || sequencia.quantidade} aulas no bimestre`),
       linhaLarga('Ementa', p.ementa || sequencia.conteudos),
       linhaLarga('Competências gerais', vazioSeNada(competenciasGerais.map((n) => par(run(`${n}. ${COMPETENCIAS_GERAIS[n]}`))))),
       ...(especificas.length || etapa === 'medio'
@@ -215,6 +221,21 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
     ],
   });
 
+  // ---------- anual: uma tabela por bimestre ----------
+  const tabelaDoBimestre = (b) => new Table({
+    width: { size: LARGURA, type: WidthType.DXA },
+    columnWidths: [C1, C2, C3],
+    rows: [
+      new TableRow({ tableHeader: true, children: [titulo(`${ordinal(b.bimestre)} BIMESTRE`, LARGURA, LARANJA, { span: 3, tamanho: 24 })] }),
+      new TableRow({ tableHeader: true, children: [titulo('HABILIDADES (BNCC)', C1, CINZA), titulo('OBJETIVOS DE APRENDIZAGEM', C2, CINZA), titulo('CONTEÚDOS', C3, CINZA)] }),
+      new TableRow({ children: [
+        celula(vazioSeNada((b.habilidades || []).map((h) => par([run(`${h.codigo} - `, { bold: true }), run(h.descricao)], { spacing: { before: 0, after: 80 } }))), C1),
+        celula(vazioSeNada((b.objetivos || []).map((o) => marcado(o))), C2),
+        celula(vazioSeNada((b.conteudos || []).flatMap((c, i) => [par(run(c.tema, { bold: true }), { spacing: { before: i ? 120 : 0, after: 40 } }), ...c.topicos.map((t) => marcado(t))])), C3),
+      ] }),
+    ],
+  });
+
   // ---------- sequência de aulas ----------
   const S1 = 800;
   const S2 = 2700;
@@ -243,7 +264,7 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
 
   return new Document({
     creator: cab.professor || 'Proff',
-    title: `Planejamento ${sequencia.bimestre ? `${sequencia.bimestre}º bimestre` : 'bimestral'} - ${sequencia.titulo || componente}`,
+    title: `Planejamento ${anual ? 'anual' : sequencia.bimestre ? `${sequencia.bimestre}º bimestre` : 'bimestral'} - ${sequencia.titulo || componente}`,
     styles: { default: { document: { run: { font: FONTE, size: 20 } } } },
     numbering: {
       config: [
@@ -257,9 +278,9 @@ export function montarDocumentoPlanejamento(docx, sequencia) {
         ...cabecalhoDoc,
         ficha,
         new Paragraph({ children: [new PageBreak()] }),
-        tabelaBimestre,
-        par(run(''), { spacing: { before: 0, after: 200 } }),
-        tabelaAulas,
+        ...(anual
+          ? (p.bimestres || []).flatMap((b) => [tabelaDoBimestre(b), par(run(''), { spacing: { before: 0, after: 200 } })])
+          : [tabelaBimestre, par(run(''), { spacing: { before: 0, after: 200 } }), tabelaAulas]),
         par(run('Habilidades e competências conforme a BNCC (basenacionalcomum.mec.gov.br). Conteúdo gerado por IA no Proff: revise antes de entregar.', { size: 16, italics: true }), { spacing: { before: 200, after: 0 } }),
       ],
     }],

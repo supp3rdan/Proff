@@ -292,8 +292,33 @@ function planejamentoGenerico(texto) {
   };
 }
 
+/** Planejamento anual de exemplo: os conteúdos do professor em 4 bimestres e habilidades da lista do pedido. */
+function planejamentoAnualGenerico(texto) {
+  const conteudos = (texto.match(/Conteúdos do ano \(informados pelo professor\): """([\s\S]*?)"""/)?.[1] || 'Conteúdos do ano')
+    .split(/[\n;,]+/).map((c) => c.trim()).filter(Boolean);
+  const codigos = codigosDoPedido(texto, 12);
+  const grupo = (i) => conteudos.filter((_, k) => k % 4 === i);
+  return {
+    ementa: `Estudo de ${conteudos.slice(0, 6).join(', ')} ao longo do ano (planejamento de exemplo do modo demonstração).`,
+    bimestres: [0, 1, 2, 3].map((i) => {
+      const temas = grupo(i).length ? grupo(i) : [`Revisão e aprofundamento ${i + 1}`];
+      return {
+        bimestre: i + 1,
+        // um código repetido e um inventado: a conferência por código tira os dois
+        habilidades: [...codigos.slice(i * 3, i * 3 + 3), ...(i === 1 ? [codigos[0], 'EF00XX00'] : [])].filter(Boolean).map((codigo) => ({ codigo })),
+        objetivos: temas.flatMap((c) => [`Compreender ${c}.`, `Aplicar ${c} em situações do cotidiano.`]),
+        conteudos: temas.map((c) => ({ tema: c, topicos: ['Conceitos principais', 'Exemplos', 'Atividades'] })),
+      };
+    }),
+    competencias_gerais: [1, 2, 4, 7],
+    avaliacao: ['Avaliação escrita por bimestre', 'Trabalhos em grupo', 'Participação e registros'],
+    recuperacao: 'Recuperação contínua ao fim de cada bimestre, com nova atividade avaliativa.',
+  };
+}
+
 export function respostaSimulada(tarefa, usuario) {
   const texto = String(usuario);
+  if (tarefa === 'planejamento-anual') return JSON.stringify(planejamentoAnualGenerico(texto));
   const materia = marca(texto, 'materia') || 'matematica';
   const exemplo = respostaDaMateria(materia, tarefa, texto); // Ciências e Língua Portuguesa
   if (exemplo) return exemplo;

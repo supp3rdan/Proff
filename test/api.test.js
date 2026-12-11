@@ -405,3 +405,52 @@ test('facilitadores: correção em lote, painel por habilidade, pedidos restante
   const medio = (await chamar('POST', `aulas/${id}/duplicar`, { token: gil, corpo: { serie: '2' } })).dados.aula;
   assert.equal(medio.etapa, 'medio', 'História do 7º ano adaptada para a 2ª série do Ensino Médio');
 });
+
+test('planejamento anual e bimestral convivem: ano em 4 bimestres, detalhar um bimestre e .docx', async () => {
+  const ivo = await login('ivo@escola.br');
+  // validação
+  assert.equal((await chamar('POST', 'sequencias', { token: ivo, corpo: { serie: 7, materia: 'historia', abrangencia: 'semestre', conteudos: 'abc' } })).status, 400);
+  const criada = (await chamar('POST', 'sequencias', { token: ivo, corpo: {
+    etapa: 'fundamental', serie: 7, materia: 'historia', abrangencia: 'anual', bimestre: 3, quantidade: 5,
+    conteudos: 'Mundo moderno; Grandes navegações; Renascimento; Reformas religiosas; Conquista da América; Colonização portuguesa; Escravidão africana; Mineração',
+  } })).dados;
+  assert.equal(criada.sequencia.bimestre, null, 'o anual não tem bimestre próprio');
+  assert.deepEqual(criada.tarefa.etapas.map((e) => e.id), ['planejamento-anual']);
+  assert.equal((await esperarTarefa(ivo, criada.tarefa.id)).status, 'pronta');
+  const anual = (await chamar('GET', `sequencias/${criada.sequencia.id}`, { token: ivo })).dados.sequencia;
+  const p = anual.detalhes.planejamento_anual;
+  assert.equal(anual.detalhes.abrangencia, 'anual');
+  assert.equal(p.bimestres.length, 4);
+  const codigos = p.bimestres.flatMap((b) => b.habilidades.map((h) => h.codigo));
+  assert.equal(new Set(codigos).size, codigos.length, 'nenhuma habilidade repetida entre bimestres');
+  assert.ok(codigos.length > 0 && codigos.every((c) => /^EF07HI\d{2}$/.test(c)), 'só a BNCC de História do 7º ano');
+  assert.equal(p.cobertura.total, 17);
+  assert.deepEqual(anual.itens, []);
+
+  // refazer o anual continua permitido sem lista de aulas
+  const refeito = (await chamar('POST', `sequencias/${anual.id}/detalhar`, { token: ivo })).dados;
+  assert.equal((await esperarTarefa(ivo, refeito.tarefa.id)).status, 'pronta');
+
+  // detalhar o 2º bimestre: vira uma sequência bimestral comum, com as habilidades do ano em primeiro
+  assert.equal((await chamar('POST', `sequencias/${anual.id}/bimestre`, { token: ivo, corpo: { bimestre: 9 } })).status, 400);
+  const b2 = (await chamar('POST', `sequencias/${anual.id}/bimestre`, { token: ivo, corpo: { bimestre: 2 } })).dados;
+  assert.equal(b2.sequencia.bimestre, 2);
+  assert.equal(b2.sequencia.detalhes.origem_anual, anual.id);
+  assert.equal((await esperarTarefa(ivo, b2.tarefa.id)).status, 'pronta');
+  const bimestral = (await chamar('GET', `sequencias/${b2.sequencia.id}`, { token: ivo })).dados.sequencia;
+  assert.ok(bimestral.itens.length > 0, 'sequência de aulas do bimestre');
+  assert.ok(bimestral.detalhes.planejamento.habilidades.length > 0);
+  assert.match(bimestral.conteudos, new RegExp(p.bimestres[1].conteudos[0].tema));
+  // pedir o mesmo bimestre de novo abre o que já existe
+  const deNovo = (await chamar('POST', `sequencias/${anual.id}/bimestre`, { token: ivo, corpo: { bimestre: 2 } })).dados;
+  assert.equal(deNovo.existente, true);
+  assert.equal(deNovo.sequencia.id, b2.sequencia.id);
+  // bimestre a partir de uma sequência bimestral: 409
+  assert.equal((await chamar('POST', `sequencias/${b2.sequencia.id}/bimestre`, { token: ivo, corpo: { bimestre: 1 } })).status, 409);
+  // outro professor não vê
+  const jao = await login('jao@escola.br');
+  assert.equal((await chamar('POST', `sequencias/${anual.id}/bimestre`, { token: jao, corpo: { bimestre: 1 } })).status, 404);
+  // a lista mostra os dois
+  const lista = (await chamar('GET', 'sequencias', { token: ivo })).dados.sequencias;
+  assert.deepEqual(lista.map((s) => s.detalhes?.abrangencia === 'anual').sort(), [false, true]);
+});

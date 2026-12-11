@@ -17,7 +17,7 @@ let preenchimento = null; // dados para "nova aula" vindos do bimestre
 const ITENS_MENU = [
   ['#/nova', 'Nova aula'],
   ['#/aulas', 'Minhas aulas'],
-  ['#/bimestre', 'Bimestre'],
+  ['#/bimestre', 'Planejamento'],
   ['#/turmas', 'Turmas'],
   ['#/banco', 'Banco de questões'],
   ['#/comunidade', 'Comunidade'],

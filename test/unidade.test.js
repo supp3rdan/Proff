@@ -597,3 +597,38 @@ test('limite diário: o dia vira à meia-noite de Manaus', async () => {
   assert.equal(diaDeHoje(Date.parse('2026-12-12T03:30:00Z')), '2026-12-11', '23h30 em Manaus ainda é dia 11');
   assert.equal(diaDeHoje(Date.parse('2026-12-12T04:30:00Z')), '2026-12-12');
 });
+
+test('planejamento anual: 4 bimestres, BNCC conferida sem repetição e documento .docx', async () => {
+  const { createRequire } = await import('node:module');
+  const { inflateRawSync } = await import('node:zlib');
+  const docx = createRequire(import.meta.url)('docx');
+  const { validarPlanejamentoAnual } = await import('../public/core/gerador.js');
+  const { habilidadesDe } = await import('../public/core/bncc.js');
+  const { montarDocumentoPlanejamento, nomeArquivoPlanejamento, ehAnual } = await import('../public/core/planejamento-docx.js');
+  const bncc = habilidadesDe({ materia: 'historia', serie: 7 });
+  const bim = (n, codigos) => ({ bimestre: n, habilidades: codigos.map((codigo) => ({ codigo })), objetivos: [`Objetivo ${n}`], conteudos: [{ tema: `Tema ${n}`, topicos: ['a', 'b'] }] });
+  const p = validarPlanejamentoAnual({
+    ementa: 'O ano.', competencias_gerais: [1, 3, 3, 12], avaliacao: ['Prova'], recuperacao: 'Contínua.',
+    bimestres: [bim(1, ['EF07HI01', 'EF07HI02']), bim(2, ['EF07HI02', 'EF07HI06', 'EF00XX00']), bim(3, ['EF07HI09']), bim(4, [])],
+  }, bncc);
+  assert.deepEqual(p.bimestres.map((b) => b.bimestre), [1, 2, 3, 4]);
+  assert.deepEqual(p.bimestres[1].habilidades.map((h) => h.codigo), ['EF07HI06'], 'repetida e inventada saem');
+  assert.match(p.bimestres[0].habilidades[0].descricao, /\w{10}/, 'texto oficial');
+  assert.deepEqual(p.cobertura, { usadas: 4, total: bncc.length });
+  assert.deepEqual(p.competencias_gerais, [1, 3]);
+  assert.equal(p.objetivos, undefined, 'objetivos ficam dentro de cada bimestre');
+  assert.throws(() => validarPlanejamentoAnual({ bimestres: [bim(1, []), bim(2, [])] }, bncc), /3º, 4º bimestre/);
+
+  const s = { serie: 7, etapa: 'fundamental', materia: 'historia', titulo: 'Planejamento anual · História', conteudos: 'x', itens: [], detalhes: { abrangencia: 'anual', planejamento_anual: p, cabecalho: { professor: 'Ana' } } };
+  assert.equal(ehAnual(s), true);
+  assert.equal(nomeArquivoPlanejamento(s), 'Planejamento anual 7º ano - Planejamento anual Historia.docx');
+  const zip = Buffer.from(await docx.Packer.toBuffer(montarDocumentoPlanejamento(docx, s)));
+  // lê word/document.xml do ZIP (registro local: assinatura PK\x03\x04)
+  const i = zip.indexOf('word/document.xml', 0, 'latin1') - 30;
+  const inicio = i + 30 + zip.readUInt16LE(i + 26) + zip.readUInt16LE(i + 28);
+  const xml = inflateRawSync(zip.subarray(inicio, inicio + zip.readUInt32LE(i + 18))).toString('utf8');
+  for (const n of [1, 2, 3, 4]) assert.ok(xml.includes(`${n}º BIMESTRE`), `tabela do ${n}º bimestre`);
+  assert.ok(xml.includes('PLANEJAMENTO DO ANO LETIVO'));
+  assert.ok(xml.includes('EF07HI06'));
+  assert.ok(!xml.includes('SEQUÊNCIA DE AULAS'), 'o anual não tem a tabela de aulas');
+});

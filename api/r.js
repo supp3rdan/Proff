@@ -479,6 +479,11 @@ rota('POST', 'sequencias', async ({ usuario, corpo }) => {
   const turma = await turmaDoProfessor(corpo.turma_id, usuario);
   const dados = validarNovaSequencia(corpo, turma);
   const sequencia = await db.criarSequencia({ professor_id: usuario.id, ...dados, turma_id: turma?.id || null });
+  if (dados.detalhes?.abrangencia === 'anual' && sequencia.detalhes?.abrangencia !== 'anual') {
+    // banco sem a coluna `detalhes`: o anual não teria onde ficar
+    await db.excluirSequencia(sequencia.id);
+    throw new ErroHttp(503, 'O banco de dados precisa ser atualizado: rode supabase/migrations/20261125000000_planejamento_detalhado.sql no SQL Editor do Supabase.');
+  }
   const tarefa = await iniciarTarefa({ tipo: 'sequencia', professorId: usuario.id, sequencia });
   return { sequencia, tarefa };
 });
@@ -499,11 +504,33 @@ rota('GET', 'sequencias/:id', async ({ usuario, params }) => {
 /** Gera (ou gera de novo) só o planejamento detalhado de uma sequência que já tem a lista de aulas. */
 rota('POST', 'sequencias/:id/detalhar', async ({ usuario, params }) => {
   const sequencia = await sequenciaDoProfessor(params.id, usuario);
-  if (!sequencia.itens?.length) throw new ErroHttp(409, 'Espere a sequência de aulas ficar pronta.');
+  const anual = sequencia.detalhes?.abrangencia === 'anual';
+  if (!anual && !sequencia.itens?.length) throw new ErroHttp(409, 'Espere a sequência de aulas ficar pronta.');
   const ativa = (await db.tarefasAtivas({ sequenciaId: sequencia.id }))[0];
   if (ativa) return { tarefa: ativa };
-  const tarefa = await iniciarTarefa({ tipo: 'sequencia', professorId: usuario.id, sequencia, semCache: Boolean(sequencia.detalhes?.planejamento) });
+  const tarefa = await iniciarTarefa({ tipo: 'sequencia', professorId: usuario.id, sequencia, semCache: Boolean(sequencia.detalhes?.planejamento || sequencia.detalhes?.planejamento_anual) });
   return { tarefa };
+});
+
+/** Do planejamento anual para o bimestre: cria a sequência do bimestre com os conteúdos que o ano previu. */
+rota('POST', 'sequencias/:id/bimestre', async ({ usuario, params, corpo }) => {
+  const anual = await sequenciaDoProfessor(params.id, usuario);
+  const plano = anual.detalhes?.planejamento_anual;
+  if (anual.detalhes?.abrangencia !== 'anual' || !plano) throw new ErroHttp(409, 'Espere o planejamento anual ficar pronto.');
+  const numero = inteiro(corpo.bimestre, 1, 4);
+  const b = plano.bimestres?.find((x) => x.bimestre === numero);
+  if (!numero || !b) throw new ErroHttp(400, 'Bimestre inválido (1 a 4).');
+  const existente = anual.detalhes.bimestres_criados?.[numero];
+  if (existente && await db.obterSequencia(existente).catch(() => null)) return { sequencia: { id: existente }, existente: true };
+  const conteudos = b.conteudos.map((c) => `${c.tema}: ${c.topicos.join(', ')}`).join('; ').slice(0, 2000);
+  const dados = validarNovaSequencia({ etapa: anual.etapa, serie: anual.serie, materia: anual.materia, turma_id: anual.turma_id, bimestre: numero, quantidade: corpo.quantidade, conteudos }, null);
+  const sequencia = await db.criarSequencia({
+    professor_id: usuario.id, ...dados, turma_id: anual.turma_id || null,
+    detalhes: { origem_anual: anual.id, habilidades_do_ano: b.habilidades.map((h) => h.codigo) },
+  });
+  await db.atualizarSequencia(anual.id, { detalhes: { ...anual.detalhes, bimestres_criados: { ...(anual.detalhes.bimestres_criados || {}), [numero]: sequencia.id } } });
+  const tarefa = await iniciarTarefa({ tipo: 'sequencia', professorId: usuario.id, sequencia });
+  return { sequencia, tarefa };
 });
 
 /** Cabeçalho do documento .docx do planejamento (professor, escola, turma). */

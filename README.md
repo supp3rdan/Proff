@@ -29,6 +29,8 @@ Principais funções: biblioteca de aulas com turma e bimestre · editor com "re
 
 Cada matéria tem prompt-base, roteiro de aula, assuntos sugeridos e habilidades BNCC próprios (`public/core/catalogo.js`, `prompt-base.js`, `bncc-dados.js`). Todas as matérias têm as quatro partes (plano, slides, avaliação com gabarito conferido e aula interativa), cada uma com o seu validador (`public/core/validadores.js`); Matemática confere com SymPy. A tela marca "em breve" qualquer parte que um dia fique fora de `partes`.
 
+Planejamento: por bimestre (sequência de aulas + documento .docx) ou do ano letivo inteiro (4 bimestres com BNCC, objetivos e conteúdos, em .docx), com "Detalhar este bimestre" levando do anual ao bimestral.
+
 Facilitadores: correção em lote da prova com desempenho por habilidade da BNCC e sugestões de reforço (também no painel da turma), adaptar a aula para outro nível, série ou turma, cabeçalho de impressão editável, pedidos à IA restantes no dia e "Tentar novamente" quando uma geração falha.
 
 ## Stack

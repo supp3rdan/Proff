@@ -56,7 +56,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |
 | LaTeX sem `$` → delimitado | `public/core/latex.js` |
 | Provas A/B (embaralhamento por semente) | `public/core/versoes.js` |
-| Planejamento do bimestre: prompt `promptPlanejamento`, validação `validarPlanejamento`, .docx (tabela BNCC/objetivos/conteúdos) | `public/core/prompts.js`, `public/core/gerador.js`, `public/core/planejamento-docx.js`; tela `telaSequencia` |
+| Planejamento do bimestre e anual: `promptPlanejamento`/`promptPlanejamentoAnual`, `validarPlanejamento`/`validarPlanejamentoAnual` (4 bimestres, BNCC sem repetir, `cobertura`), .docx (tabela por bimestre; `ehAnual`) | `public/core/prompts.js`, `public/core/gerador.js`, `public/core/planejamento-docx.js`; telas `telaBimestre`, `telaSequencia` |
 | App: login/sessão/fila | `public/js/sessao.js`; HTTP `public/js/api.js`; DOM `public/js/ui.js` |
 | Telas | `public/js/views/aula.js`, `public/js/views/listas.js`; rotas em `public/app.js` |
 | Slides HTML / PowerPoint | `public/slides-render.js`, `public/slides.html`, `public/pptx.js`, `public/pptx-matematica.js` |
@@ -69,7 +69,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 
 Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`. `POST aulas/:id/duplicar` `{nivel, serie, turma_id}` (outra série/nível → novo plano; habilidades fora da série saem). `POST aulas/:id/correcao` `{texto}` (Zod; "Nome (B): A C B" por linha; `""` apaga) → `estado.correcao`; nova prova/versão B/edição da prova zera a correção. `GET turmas/:id/painel` +`habilidades`. `GET uso` → `{usadas, limite, restantes, dia}` (dia de Manaus, `db.diaDeHoje`).
 
-Bimestre: `POST sequencias` `{etapa, serie, materia, …}` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial da matéria/série), objetivos, conteúdos, competências (+`area_competencias`, `competencias_especificas_texto` oficial no EM), avaliação.
+Bimestre: `POST sequencias` `{etapa, serie, materia, …}` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial da matéria/série), objetivos, conteúdos, competências (+`area_competencias`, `competencias_especificas_texto` oficial no EM), avaliação. Anual: `POST sequencias` `{abrangencia:'anual', …}` (sem bimestre; etapa única `planejamento-anual`; sem coluna nova: `detalhes.abrangencia`, `detalhes.planejamento_anual.bimestres[1..4]`); `detalhar` refaz o anual; `POST sequencias/:id/bimestre` `{bimestre}` cria a sequência bimestral (`detalhes.origem_anual`, `habilidades_do_ano` vão primeiro no prompt; repetir devolve a existente via `bimestres_criados`).
 
 Rotas sem login: `status`, `login-demo` (só memória), `bncc`, `publica/:slug` (+`/resultado`), `worker` (segredo). Página do aluno: `/a/:slug`.
 

@@ -13,6 +13,7 @@ import {
   promptJogos,
   promptSequencia,
   promptPlanejamento,
+  promptPlanejamentoAnual,
   promptRegerarSlide,
   promptRegerarQuestao,
 } from './prompts.js?v=__VERSAO__';
@@ -385,8 +386,10 @@ export async function gerarSequencia(llm, { serie, materia = MATERIA_PADRAO, bim
  * Planejamento detalhado do bimestre: só códigos BNCC da lista oficial, listas limpas e com tamanho limitado.
  * `bncc` é a lista oficial da matéria na série; a IA recebe só as que mais combinam com os conteúdos.
  */
-export async function gerarPlanejamento(llm, { serie, materia = MATERIA_PADRAO, bimestre, conteudos, itens }, bncc = habilidadesDe({ materia, serie })) {
-  const candidatas = relevantes(bncc, `${conteudos} ${(itens || []).map((i) => i.assunto).join(' ')}`, 30);
+export async function gerarPlanejamento(llm, { serie, materia = MATERIA_PADRAO, bimestre, conteudos, itens, preferidas = [] }, bncc = habilidadesDe({ materia, serie })) {
+  // habilidades que o planejamento anual previu para o bimestre vêm primeiro na lista da IA
+  const primeiro = bncc.filter((h) => preferidas.includes(h.codigo));
+  const candidatas = [...primeiro, ...relevantes(bncc.filter((h) => !preferidas.includes(h.codigo)), `${conteudos} ${(itens || []).map((i) => i.assunto).join(' ')}`, 30 - primeiro.length)];
   const { dados, provedor } = await llm.gerarJSON({
     ...promptPlanejamento({ serie, materia, bimestre, conteudos, itens, bncc: candidatas }),
     tarefa: 'planejamento',
@@ -396,10 +399,43 @@ export async function gerarPlanejamento(llm, { serie, materia = MATERIA_PADRAO, 
   return { planejamento: validarPlanejamento(dados, bncc), provedor };
 }
 
-export function validarPlanejamento(dados, bncc) {
+/** Planejamento anual (4 bimestres). A IA vê até 80 habilidades da série; a conferência usa a lista oficial toda. */
+export async function gerarPlanejamentoAnual(llm, { serie, materia = MATERIA_PADRAO, conteudos }, bncc = habilidadesDe({ materia, serie })) {
+  const candidatas = bncc.length > 80 ? relevantes(bncc, conteudos, 80) : bncc;
+  const { dados, provedor } = await llm.gerarJSON({
+    ...promptPlanejamentoAnual({ serie, materia, conteudos, bncc: candidatas }),
+    tarefa: 'planejamento-anual',
+    temperatura: 0.3,
+    perfil: 'texto',
+  });
+  return { planejamento: validarPlanejamentoAnual(dados, bncc), provedor };
+}
+
+/**
+ * Confere o planejamento anual: 4 bimestres com conteúdos e objetivos, habilidades só da lista oficial
+ * (sem repetir entre bimestres), competências e cobertura da BNCC da série calculadas por código.
+ */
+export function validarPlanejamentoAnual(dados, bncc) {
+  const recebidos = Array.isArray(dados?.bimestres) ? dados.bimestres : [];
+  const usadas = new Set();
+  const bimestres = [1, 2, 3, 4].map((n, i) => {
+    const b = recebidos.find((x) => Number(x?.bimestre) === n) || recebidos[i] || {};
+    const parcial = validarPlanejamento({ ...b, ementa: '', competencias_gerais: [], avaliacao: [] }, bncc, { permitirVazio: true });
+    const habilidades = parcial.habilidades.filter((h) => !usadas.has(h.codigo) && usadas.add(h.codigo));
+    return { bimestre: n, habilidades, objetivos: parcial.objetivos.slice(0, 8), conteudos: parcial.conteudos.slice(0, 4) };
+  });
+  const faltam = bimestres.filter((b) => !b.conteudos.length || !b.objetivos.length).map((b) => `${b.bimestre}º`);
+  if (faltam.length) throw new Error(`O planejamento anual veio sem conteúdos ou objetivos no ${faltam.join(', ')} bimestre.`);
+  // ementa, competências e avaliação: as mesmas regras do bimestral, com as habilidades do ano inteiro
+  const geral = validarPlanejamento({ ...dados, habilidades: bimestres.flatMap((b) => b.habilidades), objetivos: ['-'], conteudos: [{ tema: '-' }] }, bncc, { maximo: 24 });
+  const { objetivos, conteudos, habilidades, ...resto } = geral;
+  return { ...resto, bimestres, cobertura: { usadas: usadas.size, total: bncc.length } };
+}
+
+export function validarPlanejamento(dados, bncc, { permitirVazio = false, maximo = 10 } = {}) {
   const texto = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
   const lista = (v, n, max) => (Array.isArray(v) ? v : []).map((x) => texto(x, n)).filter(Boolean).slice(0, max);
-  const habilidades = conferirBncc(dados?.habilidades, bncc, 10);
+  const habilidades = conferirBncc(dados?.habilidades, bncc, permitirVazio ? 6 : maximo);
   const conteudos = (Array.isArray(dados?.conteudos) ? dados.conteudos : [])
     .map((c) => ({ tema: texto(c?.tema, 120), topicos: lista(c?.topicos, 160, 12) }))
     .filter((c) => c.tema)
@@ -425,7 +461,7 @@ export function validarPlanejamento(dados, bncc) {
     avaliacao: lista(dados?.avaliacao, 300, 6),
     recuperacao: texto(dados?.recuperacao, 400),
   };
-  if (!planejamento.objetivos.length || !planejamento.conteudos.length) throw new Error('O planejamento veio sem objetivos ou conteúdos.');
+  if (!permitirVazio && (!planejamento.objetivos.length || !planejamento.conteudos.length)) throw new Error('O planejamento veio sem objetivos ou conteúdos.');
   return planejamento;
 }
 

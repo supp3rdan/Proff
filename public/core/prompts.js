@@ -423,6 +423,31 @@ Formato do JSON:
   };
 }
 
+/** Planejamento anual: os 4 bimestres do ano letivo, cada um com habilidades, objetivos e conteúdos. */
+export function promptPlanejamentoAnual({ serie, materia, conteudos, bncc = [] }) {
+  return {
+    sistema: regras({ serie, materia }),
+    usuario: `${cabecalhoTurma({ serie, materia })}
+Ano letivo completo: 4 bimestres.
+Conteúdos do ano (informados pelo professor): """${conteudos}"""
+
+Escreva o planejamento ANUAL no padrão usado pelas escolas brasileiras [planejamento-anual].
+Distribua os conteúdos pelos 4 bimestres, do mais simples ao mais complexo, sem repetir temas entre bimestres.
+- "ementa": 1 a 3 frases com os grandes temas do ano.
+- "bimestres": exatamente 4 itens (1º ao 4º), cada um com:
+  - "habilidades": de 2 a 6 códigos SOMENTE desta lista oficial da BNCC (procure cobrir, no ano, o máximo de habilidades da lista que os conteúdos permitirem):
+${listaBncc(bncc)}
+  - "objetivos": de 3 a 6 objetivos de aprendizagem, cada um começando com verbo no infinitivo.
+  - "conteudos": de 1 a 3 temas, cada um com 3 a 8 tópicos curtos.
+- "competencias_gerais": números (1 a 10) das competências gerais da BNCC mais mobilizadas no ano (de 3 a 6).
+- "avaliacao": de 3 a 5 instrumentos de avaliação usados ao longo do ano.
+- "recuperacao": 1 frase sobre a recuperação.
+
+Formato do JSON:
+{ "ementa": "string", "bimestres": [{ "bimestre": 1, "habilidades": [{ "codigo": "código da lista" }], "objetivos": ["string"], "conteudos": [{ "tema": "string", "topicos": ["string"] }] }], "competencias_gerais": [1], "avaliacao": ["string"], "recuperacao": "string" }`,
+  };
+}
+
 // ---------- regerar só uma parte ----------
 
 const CAMPOS_TIPO = {

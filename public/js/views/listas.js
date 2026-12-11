@@ -8,7 +8,7 @@ import {
   renderizarMatematica, carregando, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
-  montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas,
+  montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
 import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
 import {
@@ -387,8 +387,11 @@ export async function telaBimestre(alvo) {
     serie.value = String(t.serie);
     preencherMaterias(t.materias?.[0] || materia.value);
   });
+  const periodo = seletor([['bimestre', 'Um bimestre (com sequência de aulas)'], ['anual', 'Ano letivo (planejamento anual)']], 'bimestre');
   const bimestre = seletor(BIMESTRES, '1');
   const quantidade = el('input', { type: 'number', min: 2, max: 20, value: 8 });
+  const campoBimestre = campo('Bimestre', bimestre);
+  const campoQuantidade = campo('Quantidade de aulas', quantidade);
   const conteudos = el('textarea', { rows: 3, maxlength: 2000, required: true, placeholder: 'Ex.: Grandes navegações; Renascimento; Reformas religiosas' });
   const lista = el('div', { classe: 'grade-cartoes' });
 
@@ -397,33 +400,44 @@ export async function telaBimestre(alvo) {
       const { sequencias } = await get('sequencias');
       if (!sequencias.length) return substituir(lista, vazio('Nenhuma sequência ainda.'));
       substituir(lista, ...sequencias.map((s) => el('a', { classe: 'cartao cartao-aula', href: `#/sequencia/${s.id}` }, [
-        el('span', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''}` }),
+        el('span', { classe: 'meta', texto: `${rotuloAula(s)}${ehAnual(s) ? ' · ano letivo' : s.bimestre ? ` · ${s.bimestre}º bimestre` : ''}` }),
         el('h3', { texto: s.titulo || 'Gerando…' }),
-        el('p', { classe: 'meta', texto: `${s.itens.length || s.quantidade} aulas · ${s.itens.filter((i) => i.aula_id).length} criadas` }),
+        el('p', { classe: 'meta', texto: ehAnual(s)
+          ? `4 bimestres · ${Object.keys(s.detalhes?.bimestres_criados || {}).length} detalhados`
+          : `${s.itens.length || s.quantidade} aulas · ${s.itens.filter((i) => i.aula_id).length} criadas` }),
       ])));
     } catch (erro) {
       mostrarErro(lista, erro);
     }
   }
   const form = el('form', { classe: 'cartao formulario' }, [
-    el('p', { classe: 'campo-inteiro dica', texto: 'Informe os conteúdos do período e o Proff monta uma sequência de aulas encadeadas. Depois, gere cada aula com um clique.' }),
-    campo('Turma', turma), campo('Série', serie), campo('Matéria', materia), campo('Bimestre', bimestre), campo('Quantidade de aulas', quantidade),
+    el('p', { classe: 'campo-inteiro dica', texto: 'Bimestre: informe os conteúdos e o Proff monta uma sequência de aulas encadeadas; depois, gere cada aula com um clique. Ano letivo: os conteúdos do ano são distribuídos pelos 4 bimestres, com habilidades da BNCC; depois, detalhe cada bimestre.' }),
+    campo('Período', periodo), campo('Turma', turma), campo('Série', serie), campo('Matéria', materia), campoBimestre, campoQuantidade,
     el('div', { classe: 'campo-inteiro' }, campo('Conteúdos do período', conteudos)),
     el('div', { classe: 'campo-inteiro' }, el('button', { type: 'submit', classe: 'botao botao-primario', texto: 'Planejar o bimestre' })),
   ]);
+  const enviar = form.querySelector('button[type=submit]');
+  const ajustarPeriodo = () => {
+    const anual = periodo.value === 'anual';
+    campoBimestre.hidden = anual;
+    campoQuantidade.hidden = anual;
+    enviar.textContent = anual ? 'Planejar o ano letivo' : 'Planejar o bimestre';
+    conteudos.placeholder = anual ? 'Ex.: todos os conteúdos do ano, separados por ponto e vírgula' : 'Ex.: Grandes navegações; Renascimento; Reformas religiosas';
+  };
+  periodo.addEventListener('change', ajustarPeriodo);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
       const { sequencia } = await post('sequencias', {
         etapa: etapaDaSerie(serie.value), serie: serie.value, materia: materia.value, turma_id: turma.value || null,
-        bimestre: bimestre.value || null, quantidade: quantidade.value, conteudos: conteudos.value,
+        ...(periodo.value === 'anual' ? { abrangencia: 'anual' } : { bimestre: bimestre.value || null, quantidade: quantidade.value }), conteudos: conteudos.value,
       });
       location.hash = `#/sequencia/${sequencia.id}`;
     } catch (erro) {
       aviso(erro.message, 'erro');
     }
   });
-  substituir(alvo, el('h1', { texto: 'Planejar o bimestre' }), form, el('h2', { texto: 'Sequências salvas' }), lista);
+  substituir(alvo, el('h1', { texto: 'Planejar o bimestre ou o ano' }), form, el('h2', { texto: 'Planejamentos salvos' }), lista);
   carregar();
 }
 
@@ -531,6 +545,11 @@ export async function telaSequencia(alvo, seqId, ctx) {
     try {
       const { sequencia: s, tarefas } = await get(`sequencias/${seqId}`);
       const ativa = tarefas.find((t) => ['pendente', 'rodando'].includes(t.status));
+      if (ehAnual(s)) {
+        desenharAnual(s, ativa);
+        if (ativa && !parar) seguir(ativa.id);
+        return;
+      }
       const p = s.detalhes?.planejamento;
       const etapaAtual = ativa?.etapas?.find((e) => e.situacao !== 'pronto');
       let turmaNome = '';
@@ -547,7 +566,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
         }
       };
       substituir(alvo,
-        el('a', { href: '#/bimestre', classe: 'voltar', texto: '← Bimestre' }),
+        el('a', { href: '#/bimestre', classe: 'voltar', texto: '← Planejamentos' }),
         el('div', { classe: 'titulo-tela' }, [
           el('h1', { texto: s.titulo || 'Planejando o bimestre…' }),
           botao('Excluir', async () => {
@@ -556,6 +575,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
           }, 'botao botao-perigo'),
         ]),
         el('p', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''} · Conteúdos: ${s.conteudos}` }),
+        s.detalhes?.origem_anual ? el('p', {}, el('a', { href: `#/sequencia/${s.detalhes.origem_anual}`, texto: 'Ver o planejamento anual de onde este bimestre saiu' })) : null,
         ativa ? el('p', { classe: 'vazio', texto: etapaAtual?.id === 'planejamento' ? 'Escrevendo o planejamento detalhado (BNCC, objetivos e conteúdos)…' : 'Montando a sequência de aulas…' }) : null,
         !ativa && s.itens.length ? el('div', { classe: 'acoes acoes-esquerda' }, [
           p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
@@ -583,6 +603,84 @@ export async function telaSequencia(alvo, seqId, ctx) {
       mostrarErro(alvo, erro);
     }
   }
+  /** Planejamento anual: os 4 bimestres e, em cada um, o botão para detalhar o bimestre (sequência de aulas). */
+  async function desenharAnual(s, ativa) {
+    const p = s.detalhes?.planejamento_anual;
+    let turmaNome = '';
+    if (s.turma_id) turmaNome = (await get('turmas').catch(() => ({ turmas: [] }))).turmas.find((t) => t.id === s.turma_id)?.nome || '';
+    const criados = s.detalhes?.bimestres_criados || {};
+    const refazer = async () => {
+      if (p && !(await confirmar('Refazer o planejamento anual? O atual será substituído (os bimestres já detalhados continuam salvos).', 'Refazer'))) return;
+      try {
+        const { tarefa } = await post(`sequencias/${s.id}/detalhar`);
+        parar?.();
+        parar = null;
+        seguir(tarefa.id);
+        desenhar();
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    };
+    const detalharBimestre = async (n) => {
+      try {
+        const r = await post(`sequencias/${s.id}/bimestre`, { bimestre: n });
+        ctx.navegar(`#/sequencia/${r.sequencia.id}`);
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    };
+    const bloco = (titulo, conteudo) => el('div', { classe: 'cartao bloco-planejamento' }, [el('h3', { texto: titulo }), ...conteudo]);
+    const lista = (itens, classe = '') => el('ul', { classe }, itens.map((t) => el('li', { texto: t })));
+    substituir(alvo,
+      el('a', { href: '#/bimestre', classe: 'voltar', texto: '← Planejamentos' }),
+      el('div', { classe: 'titulo-tela' }, [
+        el('h1', { texto: s.titulo || 'Planejando o ano letivo…' }),
+        botao('Excluir', async () => {
+          if (!(await confirmar('Excluir este planejamento anual? Os bimestres já detalhados continuam salvos.', 'Excluir'))) return;
+          await del(`sequencias/${s.id}`).then(() => ctx.navegar('#/bimestre'), (erro) => aviso(erro.message, 'erro'));
+        }, 'botao botao-perigo'),
+      ]),
+      el('p', { classe: 'meta', texto: `${rotuloAula(s)} · ano letivo · Conteúdos: ${s.conteudos}` }),
+      ativa ? el('p', { classe: 'vazio', texto: 'Distribuindo os conteúdos pelos 4 bimestres, com habilidades da BNCC…' }) : null,
+      !ativa && !p ? el('p', { classe: 'erro', texto: 'O planejamento anual não ficou pronto.' }) : null,
+      !ativa ? el('div', { classe: 'acoes acoes-esquerda' }, [
+        p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
+        botao(p ? 'Refazer o planejamento anual' : 'Tentar novamente', refazer, p ? 'botao' : 'botao botao-primario'),
+      ]) : null,
+      p ? el('section', { classe: 'planejamento', 'aria-label': 'Planejamento anual' }, [
+        p.ementa ? el('p', { classe: 'ementa' }, [el('strong', { texto: 'Ementa: ' }), p.ementa]) : null,
+        p.cobertura ? el('p', { classe: 'dica', texto: `Habilidades da BNCC da série previstas no ano: ${p.cobertura.usadas} de ${p.cobertura.total} (só códigos da lista oficial; nenhum repetido entre bimestres).` }) : null,
+        ...p.bimestres.map((b) => el('div', { classe: 'cartao bimestre-anual' }, [
+          el('div', { classe: 'titulo-tela' }, [
+            el('h2', { texto: `${b.bimestre}º bimestre` }),
+            criados[b.bimestre]
+              ? el('a', { classe: 'botao', href: `#/sequencia/${criados[b.bimestre]}`, texto: 'Abrir o bimestre' })
+              : botao('Detalhar este bimestre', () => detalharBimestre(b.bimestre), 'botao botao-primario'),
+          ]),
+          el('div', { classe: 'grade-planejamento' }, [
+            bloco('Habilidades (BNCC)', b.habilidades.length
+              ? b.habilidades.map((h) => el('p', { classe: 'habilidade' }, [el('strong', { texto: `${h.codigo} ` }), h.descricao]))
+              : [vazio('Nenhuma habilidade da lista oficial neste bimestre.')]),
+            bloco('Objetivos de aprendizagem', [lista(b.objetivos, 'lista-check')]),
+            bloco('Conteúdos', b.conteudos.flatMap((c) => [el('p', { classe: 'tema', texto: c.tema }), lista(c.topicos, 'lista-check')])),
+          ]),
+        ])),
+        el('div', { classe: 'grade-planejamento grade-planejamento-2' }, [
+          bloco('Competências', [
+            el('p', { classe: 'meta', texto: 'Gerais' }),
+            lista(p.competencias_gerais.map((n) => `${n}. ${COMPETENCIAS_GERAIS[n]}`), 'lista-simples'),
+            ...(() => {
+              const esp = competenciasEspecificas(p);
+              return esp.itens.length ? [el('p', { classe: 'meta', texto: `Específicas de ${esp.area}` }), lista(esp.itens.map(([n, txt]) => `${n}. ${txt}`), 'lista-simples')] : [];
+            })(),
+          ]),
+          bloco('Avaliação', [lista(p.avaliacao, 'lista-check'), p.recuperacao ? el('p', { texto: `Recuperação: ${p.recuperacao}` }) : null]),
+        ]),
+      ]) : null,
+    );
+    renderizarMatematica(alvo);
+  }
+
   await desenhar();
   return () => parar?.();
 }

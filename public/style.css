@@ -363,3 +363,5 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 .barra-acerto > span { display: block; height: 100%; background: var(--verde, #1f7a4d); }
 .barra-acerto > span.abaixo { background: var(--vermelho); }
 #app textarea { width: 100%; font-family: ui-monospace, monospace; }
+.bimestre-anual { margin-top: 16px; }
+.bimestre-anual > .titulo-tela h2 { margin: 0; }

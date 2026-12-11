@@ -213,6 +213,12 @@ flowchart LR
 - **Alternativos/exceções:** conteúdos com menos de 3 caracteres → 400 (RN14); falha no planejamento detalhado → a lista de aulas fica pronta e aparece o botão **Gerar planejamento detalhado** (`POST /v1/sequencias/:id/detalhar`); **Refazer o planejamento detalhado** gera de novo sem cache; banco sem a coluna `detalhes` → aviso para rodar a migration; CDN da `docx` indisponível → erro na janela de download.
 - **Pós-condições:** `sequencias.itens` e `sequencias.detalhes` preenchidos; itens ligados às aulas criadas; arquivo .docx editável no computador do professor.
 
+### UC15a Planejar o ano letivo
+- **Ator:** Professor.
+- **Fluxo principal:** em Planejamento, escolhe "Ano letivo", série, matéria e os conteúdos do ano. `POST /v1/sequencias` com `abrangencia: 'anual'` cria a sequência e a tarefa de uma etapa (`planejamento-anual`). O resultado traz os 4 bimestres (habilidades só da lista oficial da série, sem repetir entre bimestres; objetivos; conteúdos), ementa, competências, avaliação e a cobertura da BNCC da série. "Baixar .docx" gera uma tabela por bimestre. "Detalhar este bimestre" (`POST /v1/sequencias/:id/bimestre`) cria a sequência bimestral daquele bimestre, que segue o UC15.
+- **Alternativos/exceções:** abrangência inválida → 400; bimestre fora de 1 a 4 → 400; anual ainda sem planejamento ou sequência bimestral → 409; banco sem a coluna `detalhes` → 503 com a migration a rodar. Pedir de novo um bimestre já detalhado abre o existente.
+- **Pós-condições:** o bimestral continua igual (sequência de aulas + planejamento detalhado + .docx), agora com link para o anual de origem.
+
 ### UC16 Usar o banco de questões
 - **Ator:** Professor.
 - **Fluxo principal:** listar com filtros de série, matéria, tipo, dificuldade, habilidade BNCC e busca (`GET /v1/questoes`), excluir (`DELETE /v1/questoes/:id`) ou adicionar à prova de uma aula (`POST /v1/aulas/:id/questoes-do-banco`, até 30).
