@@ -348,3 +348,60 @@ test('Fundamental 2 completo: slides, prova com conferência, interativa e gabar
   const matAula = (await chamar('GET', `aulas/${mat.aula.id}`, { token: ana })).dados.aula;
   assert.ok(matAula.estado.prova.questoes.every((q) => !q.verificacao.alertas), 'Matemática não usa o validador das outras matérias');
 });
+
+test('facilitadores: correção em lote, painel por habilidade, pedidos restantes e adaptar para outra série', async () => {
+  const gil = await login('gil@escola.br');
+  const uso0 = (await chamar('GET', 'uso', { token: gil })).dados;
+  assert.equal(uso0.limite, 400);
+  assert.match(uso0.dia, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await chamar('GET', 'uso')).status, 401);
+
+  const turma = (await chamar('POST', 'turmas', { token: gil, corpo: { nome: '7º C', etapa: 'fundamental', serie: 7, materias: ['historia'] } })).dados.turma;
+  const criada = (await chamar('POST', 'aulas', { token: gil, corpo: { etapa: 'fundamental', serie: '7', materia: 'historia', habilidades: ['EF07HI06'], assunto: 'Grandes navegações', turma_id: turma.id } })).dados;
+  await esperarTarefa(gil, criada.tarefa.id);
+  const id = criada.aula.id;
+  // sem prova: 409
+  assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: gil, corpo: { texto: 'Ana: A' } })).status, 409);
+  const r = await chamar('POST', `aulas/${id}/gerar`, { token: gil, corpo: { tipo: 'prova' } });
+  await esperarTarefa(gil, r.dados.tarefa.id);
+  const uso1 = (await chamar('GET', 'uso', { token: gil })).dados;
+  assert.ok(uso1.usadas > uso0.usadas && uso1.restantes === uso1.limite - uso1.usadas, 'cada pedido à IA conta');
+
+  let aula = (await chamar('GET', `aulas/${id}`, { token: gil })).dados.aula;
+  const codigos = aula.estado.plano.habilidades_bncc.map((h) => h.codigo);
+  assert.ok(aula.estado.prova.questoes.every((q) => !q.habilidade || codigos.includes(q.habilidade)), 'habilidade da questão vem do plano');
+  const gabarito = aula.estado.prova.questoes.filter((q) => q.tipo === 'multipla').map((q) => q.resposta);
+  assert.equal(gabarito.length, 4);
+
+  // validação (Zod) e linhas ruins
+  assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: gil, corpo: { texto: 5 } })).status, 400);
+  assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: gil, corpo: { texto: 'nada aqui' } })).status, 400);
+  const corr = (await chamar('POST', `aulas/${id}/correcao`, { token: gil, corpo: { texto: `Ana: ${gabarito.join(' ')}\nBia: E E E E\nCaio: AB` } })).dados;
+  assert.equal(corr.correcao.alunos.length, 2);
+  assert.equal(corr.erros.length, 1);
+  assert.equal(corr.resumo.media, 0.5);
+  assert.deepEqual(corr.resumo.grupoReforco, ['Bia']);
+  assert.ok(corr.resumo.porHabilidade.some((h) => codigos.includes(h.codigo)));
+  // outro professor não corrige a aula de Gil
+  const hel = await login('hel@escola.br');
+  assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: hel, corpo: { texto: 'Ana: A A A A' } })).status, 404);
+
+  // painel da turma por habilidade
+  const painel = (await chamar('GET', `turmas/${turma.id}/painel`, { token: gil })).dados;
+  assert.ok(painel.habilidades.length >= 1 && painel.habilidades.every((h) => codigos.includes(h.codigo)));
+
+  // nova versão B: a correção antiga é apagada (as letras da B mudam)
+  await chamar('POST', `aulas/${id}/versoes`, { token: gil });
+  aula = (await chamar('GET', `aulas/${id}`, { token: gil })).dados.aula;
+  assert.equal(aula.estado.correcao, null);
+
+  // adaptar para outra série: habilidade do 7º ano sai, novo plano é gerado, turma muda
+  const adaptada = (await chamar('POST', `aulas/${id}/duplicar`, { token: gil, corpo: { serie: '8', turma_id: null } })).dados;
+  assert.equal(Number(adaptada.aula.serie), 8);
+  assert.deepEqual(adaptada.aula.habilidades, []);
+  assert.equal(adaptada.aula.turma_id, null);
+  assert.ok(adaptada.tarefa, 'outra série gera um novo plano');
+  assert.equal((await chamar('POST', `aulas/${id}/duplicar`, { token: gil, corpo: { serie: '5' } })).status, 400, 'série inexistente');
+  const medio = (await chamar('POST', `aulas/${id}/duplicar`, { token: gil, corpo: { serie: '2' } })).dados.aula;
+  assert.equal(medio.etapa, 'medio', 'História do 7º ano adaptada para a 2ª série do Ensino Médio');
+});

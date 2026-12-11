@@ -555,3 +555,45 @@ test('validadores: rubrica do ENEM na Redação e citações em Filosofia', asyn
   assert.equal(v.validarQuestoesDaMateria('filosofia', [citacao]), 1);
   assert.match(citacao.verificacao.alertas[0], /citação literal/);
 });
+
+test('correção em lote: leitura, versões A/B, habilidades e sugestões de reforço', async () => {
+  const c = await import('../public/core/correcao.js');
+  const { criarVersoes } = await import('../public/core/versoes.js');
+  const prova = { questoes: [
+    { numero: 1, tipo: 'multipla', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'A', habilidade: 'EF07HI02' },
+    { numero: 2, tipo: 'multipla', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'B', habilidade: 'EF07HI06' },
+    { numero: 3, tipo: 'discursiva', alternativas: [], resposta: 'x' },
+    { numero: 4, tipo: 'multipla', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'C', habilidade: 'INVENTADA' },
+  ] };
+  const plano = { habilidades_bncc: [{ codigo: 'EF07HI02', descricao: 'd2' }, { codigo: 'EF07HI06', descricao: 'd6' }] };
+  const versoes = criarVersoes(prova, 'semente');
+  // gabarito da versão B nas letras da própria versão B
+  const gabaritoB = versoes.B.filter((q) => q.tipo === 'multipla').map((q) => q.resposta).join('');
+  const texto = `Ana: A B C\n12 (B): ${gabaritoB}\nBruno; A; A - D\nlinha sem formato\nCaio: AB`;
+  const { alunos, erros } = c.lerRespostasEmLote(texto, prova, versoes);
+  assert.deepEqual(alunos.map((a) => [a.nome, a.versao]), [['Ana', 'A'], ['12', 'B'], ['Bruno', 'A']]);
+  assert.equal(erros.length, 2, erros.join('|'));
+  const corrigidos = c.corrigirLote(alunos, prova, versoes);
+  assert.deepEqual(corrigidos.map((a) => a.acertos), [3, 3, 1]);
+  assert.equal(corrigidos[2].porQuestao[2], null, 'em branco');
+  const r = c.resumoDaCorrecao(corrigidos, prova, plano);
+  assert.equal(r.porQuestao.find((q) => q.numero === 4).habilidade, null, 'código fora do plano não é aceito');
+  const h6 = r.porHabilidade.find((h) => h.codigo === 'EF07HI06');
+  assert.equal(h6.percentual, 2 / 3);
+  assert.equal(h6.descricao, 'd6');
+  assert.ok(r.porHabilidade.some((h) => h.codigo === null), 'questão sem habilidade fica em grupo próprio');
+  assert.deepEqual(r.grupoReforco, ['Bruno']);
+  assert.ok(r.sugestoes.some((s) => /Bruno/.test(s)));
+  // plano com uma habilidade só: todas as questões são dela
+  assert.equal(c.habilidadeDaQuestao({}, { habilidades_bncc: [{ codigo: 'EM13MAT302' }] }), 'EM13MAT302');
+  // painel da turma soma as aulas
+  const turma = c.habilidadesDaTurma([{ estado: { prova, plano, correcao: { alunos: corrigidos } } }, { estado: {} }]);
+  assert.deepEqual(turma.map((h) => h.codigo), ['EF07HI06', 'EF07HI02'].sort((a, b) => (a === 'EF07HI06' ? -1 : 1)));
+  assert.ok(turma.every((h) => h.aulas === 1));
+});
+
+test('limite diário: o dia vira à meia-noite de Manaus', async () => {
+  const { diaDeHoje } = await import('../lib/db.js');
+  assert.equal(diaDeHoje(Date.parse('2026-12-12T03:30:00Z')), '2026-12-11', '23h30 em Manaus ainda é dia 11');
+  assert.equal(diaDeHoje(Date.parse('2026-12-12T04:30:00Z')), '2026-12-12');
+});

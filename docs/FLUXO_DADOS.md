@@ -283,6 +283,7 @@ Preenchida etapa por etapa pela fila (`lib/tarefas.js`) e editável pelo profess
 | `prova` | etapa `conferir` ou `questoes-do-banco` | `titulo`, `instrucoes`, `questoes[]` (cada uma com `numero`, `tipo`, `enunciado`, `alternativas`, `resposta`, `resolucao`, `verificacao`) |
 | `verificacao` | etapa `conferir` | Resultado da conferência (`concluida`, `metodo` `ia` ou `sympy+ia`, `provedor`) |
 | `versoes` | `POST /v1/aulas/:id/versoes` | Provas A e B; volta a `null` quando a prova muda |
+| `correcao` | `POST /v1/aulas/:id/correcao` | `{alunos: [{nome, versao, respostas, porQuestao, acertos, total}], atualizado_em}`; volta a `null` quando a prova ou a versão B muda. O resumo (por habilidade, questão e aluno, sugestões de reforço) é calculado por `public/core/correcao.js`, no navegador e no painel da turma |
 | `interativa` | etapas `artigo`, `visualizacoes`, `jogos` | `secoes`, `visualizacoes`, `jogos` (a aula só é publicável com `jogos`) |
 
 ## 4. Contratos críticos

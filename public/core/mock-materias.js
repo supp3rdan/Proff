@@ -517,7 +517,9 @@ export function respostaDaMateria(materia, tarefa, texto) {
     case 'prova-multipla':
     case 'prova-discursiva': {
       const tipo = tarefa.slice('prova-'.length);
-      return JSON.stringify({ questoes: dados.questoes.filter((q) => q.tipo === tipo) });
+      // demonstração: distribui as habilidades do plano entre as questões, para o painel por habilidade
+      const codigos = texto.match(/Habilidades da BNCC do plano: ([^\n]+)/)?.[1]?.split(/,\s*/) || [];
+      return JSON.stringify({ questoes: dados.questoes.filter((q) => q.tipo === tipo).map((q) => ({ ...q, ...(codigos.length ? { habilidade: codigos[(q.numero - 1) % codigos.length] } : {}) })) });
     }
     case 'resolver':
       return JSON.stringify({ respostas: dados.resolver.map(([numero, resposta]) => ({ numero, resposta })) });

@@ -227,7 +227,7 @@ export function promptQuestoes(entrada, plano, visao, tipo) {
 
 Objetivos da aula: ${JSON.stringify(plano?.objetivos || [])}
 Erros comuns dos alunos: ${JSON.stringify(visao?.erros_comuns || [])}
-
+${(plano?.habilidades_bncc || []).length ? `Habilidades da BNCC do plano: ${plano.habilidades_bncc.map((h) => h.codigo).join(', ')}\n` : ''}
 Crie as questões ${multipla ? 'de MÚLTIPLA ESCOLHA' : 'DISCURSIVAS'} de uma prova sobre o assunto [prova:${tipo}].
 Quantidade: ${(base.quantidade || { multipla: 6, discursiva: 2 })[tipo]} questões, a menos que o pedido do professor indique outra quantidade ou composição
 (se o professor pedir só ${multipla ? 'questões discursivas' : 'questões de múltipla escolha'}, devolva a lista vazia).
@@ -244,7 +244,8 @@ Formato do JSON:
       "enunciado": "string",
       "alternativas": ${multipla ? '["texto da A", "texto da B", "texto da C", "texto da D", "texto da E"]' : '[]'},
       "resposta": "${multipla ? 'letra' : 'resposta final curta'}",
-      "resolucao": ["passo 1", "passo 2"]
+      "resolucao": ["passo 1", "passo 2"],
+      "habilidade": "código da habilidade do plano que a questão avalia (vazio se o plano não tiver)"
     }
   ]
 }`,

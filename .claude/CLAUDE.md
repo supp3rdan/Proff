@@ -41,7 +41,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | HTTP util (corpo ≤800 KB, token, HTML) | `lib/http.js` |
 | Validação Zod das entradas (aula, turma, sequência, `GET bncc`) → `ErroEntrada` | `lib/validacao.js` |
 | Painel de resultados | `lib/resultados.js` |
-| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) |
+| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) → `20261212000000_uso_diario_manaus.sql` (`registrar_uso` no dia de Manaus) |
 | Catálogo: etapas (6–9 EF, 1–3 EM), 14 matérias, `parteDisponivel`, `rotuloSerie` | `public/core/catalogo.js` (espelho: tabela `materias`, teste compara) |
 | BNCC oficial: 883 habilidades (texto MEC) / consulta `habilidadesDe`, `relevantes`, `infoDoCodigo` | `public/core/bncc-dados.js` (gerado por `scripts/bncc-extrair.py`) / `public/core/bncc.js` (só servidor e testes; navegador usa `GET /v1/bncc`) |
 | SQL da BNCC (espelho, teste compara) | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql` |
@@ -52,6 +52,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Partes da aula por matéria (`secoesDaMateria`: fora de Matemática, Física e Química têm 4 partes, sem "Fórmulas"; slides levam `secaoTitulo`) | `public/core/estrutura.js` |
 | Geração/validação (`validarEntrada`, `entradaDaAula`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
 | Estrutura de seções da aula | `public/core/estrutura.js` |
+| Correção em lote (múltipla escolha, versões A/B), desempenho por habilidade (`q.habilidade` só do plano), sugestões de reforço, painel da turma | `public/core/correcao.js` |
 | Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |
 | LaTeX sem `$` → delimitado | `public/core/latex.js` |
 | Provas A/B (embaralhamento por semente) | `public/core/versoes.js` |
@@ -66,7 +67,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
 | Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py` |
 
-Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`.
+Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`. `POST aulas/:id/duplicar` `{nivel, serie, turma_id}` (outra série/nível → novo plano; habilidades fora da série saem). `POST aulas/:id/correcao` `{texto}` (Zod; "Nome (B): A C B" por linha; `""` apaga) → `estado.correcao`; nova prova/versão B/edição da prova zera a correção. `GET turmas/:id/painel` +`habilidades`. `GET uso` → `{usadas, limite, restantes, dia}` (dia de Manaus, `db.diaDeHoje`).
 
 Bimestre: `POST sequencias` `{etapa, serie, materia, …}` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial da matéria/série), objetivos, conteúdos, competências (+`area_competencias`, `competencias_especificas_texto` oficial no EM), avaliação.
 
@@ -121,6 +122,8 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | .docx com entradas de pasta no ZIP (falha no OneDrive/SharePoint) | `docx` (JSZip) grava pastas | `removerPastasDoZip` antes do download; teste em `unidade.test.js` |
 | `\u0300-\u036f` virou caractere literal ao escrever arquivo | ferramenta de escrita interpreta escapes | depois de escrever, procurar U+0300–036F/U+2028/U+200B no repo |
 | Coluna `sequencias.detalhes` ausente em banco antigo | migration nova não rodada | `ErroBancoDesatualizado` (503 com instrução); criação de sequência continua sem a coluna |
+| Limite diário virava às 21h de Manaus | `current_date` em UTC no `registrar_uso` | dia de `America/Manaus` (migration `20261212…` e `diaDeHoje`) |
+| Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
 
 **Armadilhas**
 - `R$` conflita com delimitador `$`: proteger antes de renderizar (`MARCADOR`) e regex `(?<!R)\$`.

@@ -110,6 +110,8 @@ flowchart LR
 | RN17 | Cada matéria tem regras, roteiro de aula e campos próprios no prompt; a IA não inventa fontes, autores, datas, leis ou citações e marca o que é incerto com `[CONFERIR]` | `public/core/prompt-base.js`, `regras()` em `public/core/prompts.js` |
 | RN18 | Fora da Matemática, slides, avaliação e aula interativa ficam "em preparação" até o validador da matéria existir (409) | `parteDisponivel` (`public/core/catalogo.js`), `POST /v1/aulas/:id/gerar` |
 | RN19 | Toda aula mostra "Conteúdo gerado por IA: revise antes de usar em sala." | `public/js/views/aula.js` |
+| RN20 | A correção em lote só usa questões de múltipla escolha; a habilidade de cada questão só pode ser um código do próprio plano (sem palpite); abaixo de 60% de acerto vira sugestão de reforço | `public/core/correcao.js`, `public/core/gerador.js` |
+| RN21 | O limite diário de pedidos à IA (`LIMITE_DIARIO`) vira à meia-noite de Manaus | `lib/db.js` (`diaDeHoje`), migration `20261212000000_uso_diario_manaus.sql` |
 
 ## 4. Especificação dos casos de uso
 
@@ -169,10 +171,10 @@ flowchart LR
 - **Alternativos/exceções:** CDN indisponível → a exportação não carrega.
 - **Pós-condições:** nenhuma no servidor.
 
-### UC09 Duplicar em outro nível
+### UC09 Duplicar ou adaptar (nível, série, turma)
 - **Ator:** Professor.
-- **Fluxo principal:** `POST /v1/aulas/:id/duplicar` com `nivel`. Mesmo nível → cópia com o mesmo `estado` e título "(cópia)". Outro nível → aula nova vazia com `origem_id` e tarefa `plano` iniciada.
-- **Alternativos/exceções:** nível inválido → 400.
+- **Fluxo principal:** `POST /v1/aulas/:id/duplicar` com `nivel`, `serie` e `turma_id` (opcionais). Mesmo nível e mesma série → cópia com o mesmo `estado` e título "(cópia)". Outro nível ou outra série → aula nova vazia com `origem_id` e tarefa `plano` iniciada; habilidades BNCC que não existem na nova série saem.
+- **Alternativos/exceções:** nível inválido, série inexistente ou matéria fora da etapa da série → 400; turma de outro professor → 404.
 - **Pós-condições:** nova linha em `aulas` ligada pela `origem_id`.
 
 ### UC10 Avaliar conteúdo com 👍 ou 👎
@@ -236,6 +238,17 @@ flowchart LR
 - **Fluxo principal:** `GET /v1/aulas/:id`, `GET /v1/tarefas/:id`, `POST /v1/tarefas/:id/continuar` ou `GET /v1/sequencias/:id` chamam `retomarSeParada`, que roda a próxima etapa ali mesmo.
 - **Pós-condições:** a fila volta a andar.
 
+### UC20 Corrigir a prova em lote e ver o desempenho por habilidade
+- **Ator:** Professor.
+- **Fluxo principal:** na aba "Correção e habilidades", cola uma linha por aluno ("Ana: A C B D", "12 (B): ACBD"). `POST /v1/aulas/:id/correcao` (Zod) lê, corrige pelas versões A/B e salva em `estado.correcao`. A tela mostra média, acerto por habilidade da BNCC (cada questão traz a habilidade do plano que avalia), por questão e por aluno, e sugestões de reforço (habilidade ou questão abaixo de 60%, grupo de reforço, botão "Criar versão de reforço").
+- **Alternativos/exceções:** sem questões de múltipla escolha → 409; nenhuma linha válida → 400; linhas ruins voltam em `erros` e as boas são corrigidas. Nova prova, nova versão B ou edição da prova apagam a correção.
+- **Pós-condições:** o painel da turma (`GET /v1/turmas/:id/painel`) soma as correções por habilidade.
+
+### UC21 Ver os pedidos à IA que restam hoje e tentar de novo
+- **Ator:** Professor.
+- **Fluxo principal:** o selo do topo chama `GET /v1/uso` (dia de Manaus) a cada tela e ao fim de cada geração. Se uma tarefa falha, o botão "Tentar novamente" gera só as partes que faltaram (o cliente de IA já tenta o próximo provedor antes de falhar).
+
 ### Outros
+- Cabeçalho de impressão (escola, professor, turma, data): botão "Cabeçalho" no plano, na avaliação e no gabarito; fica no `localStorage` do navegador.
 - Excluir aula: `DELETE /v1/aulas/:id` (tarefas, resultados, curtidas e avaliações saem em cascata; questões ficam com `aula_id` nulo).
 - Excluir sequência: `DELETE /v1/sequencias/:id`.

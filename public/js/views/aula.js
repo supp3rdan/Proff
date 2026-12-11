@@ -7,7 +7,8 @@ import {
   el, $, substituir, botao, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
   renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
-import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO } from '../../core/catalogo.js?v=__VERSAO__';
+import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { resumoDaCorrecao, corrigirLote, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
 import { secoesDaMateria } from '../../core/estrutura.js?v=__VERSAO__';
@@ -20,11 +21,17 @@ const ABAS = [
   ['slides', 'Slides', 'slides'],
   ['avaliacao', 'Avaliação', 'prova'],
   ['gabarito', 'Gabarito', 'prova'],
+  ['correcao', 'Correção e habilidades', 'prova'],
   ['interativa', 'Aula interativa', 'interativa'],
   ['resultados', 'Resultados dos alunos', 'interativa'],
 ];
 export const AVISO_IA = 'Conteúdo gerado por IA: revise antes de usar em sala.';
 const QR_JS = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+
+// Cabeçalho dos documentos impressos (escola, professor, turma, data): fica só neste navegador.
+const CHAVE_CABECALHO = 'proff:cabecalho';
+const lerCabecalho = () => { try { return JSON.parse(localStorage.getItem(CHAVE_CABECALHO)) || {}; } catch { return {}; } };
+const hojeEmManaus = () => new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
 
 export async function telaAula(alvo, aulaId, ctx) {
   const t = { aula: null, tarefas: [], avaliacoes: [], aba: ctx.aba || 'plano', paradas: [], turmas: [], html: null, versao: 'original' };
@@ -127,6 +134,8 @@ export async function telaAula(alvo, aulaId, ctx) {
         e.detalhe || e.situacao === 'gerando' ? el('span', { classe: 'detalhe', texto: ` — ${e.situacao === 'gerando' ? 'gerando…' : e.detalhe}` }) : null,
       ]))),
       tarefa.status === 'erro' ? el('p', { classe: 'erro', texto: tarefa.erro || 'Algumas etapas falharam.' }) : null,
+      // as partes prontas ficam; tentar de novo gera só o que falhou (com outro provedor de IA, se o primeiro estiver fora)
+      tarefa.status === 'erro' && !ativa(tarefa.tipo) ? botao('Tentar novamente', () => { tarefa._recente = false; gerar(tarefa.tipo); }, 'botao botao-primario') : null,
     ])));
   }
 
@@ -139,6 +148,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       if (['pronta', 'erro'].includes(atualizada.status)) {
         atualizada._recente = atualizada.status === 'erro';
         await recarregar().catch(() => {});
+        window.dispatchEvent(new Event('proff:uso')); // atualiza os pedidos à IA que restam hoje
         t.tarefas = t.tarefas.map((x) => (x.id === atualizada.id ? atualizada : x));
         desenharTudo();
         aviso(atualizada.status === 'pronta' ? 'Pronto!' : 'Algumas partes falharam. Você pode tentar de novo.', atualizada.status === 'pronta' ? 'ok' : 'erro');
@@ -159,7 +169,7 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   // ---------- conteúdo de cada aba ----------
   function desenharAba() {
-    const desenhar = { plano: abaPlano, slides: abaSlides, avaliacao: abaAvaliacao, gabarito: abaGabarito, interativa: abaInterativa, resultados: abaResultados }[t.aba];
+    const desenhar = { plano: abaPlano, slides: abaSlides, avaliacao: abaAvaliacao, gabarito: abaGabarito, correcao: abaCorrecao, interativa: abaInterativa, resultados: abaResultados }[t.aba];
     substituir(conteudo);
     if (!disponivel(t.aba)) {
       const rotulo = ABAS.find(([id]) => id === t.aba)[1];
@@ -178,7 +188,39 @@ export async function telaAula(alvo, aulaId, ctx) {
   const lista = (itens, ordenada = false) => (itens?.length ? el(ordenada ? 'ol' : 'ul', {}, itens.map((x) => el('li', { texto: x }))) : null);
   const secaoDoc = (titulo, corpo) => (corpo ? [el('h3', { texto: titulo }), corpo] : []);
   const paragrafo = (x) => (x ? el('p', { texto: x }) : null);
-  const cabecalhoDoc = (titulo) => [el('h2', { texto: titulo }), el('p', { classe: 'meta', texto: `${rotuloAula(t.aula)} · ${t.aula.assunto}` })];
+  const cabecalhoDoc = (titulo) => {
+    const c = lerCabecalho();
+    const turma = c.turma || t.turmas.find((x) => x.id === t.aula.turma_id)?.nome || '';
+    const partes = [c.escola && `Escola: ${c.escola}`, c.professor && `Professor(a): ${c.professor}`, turma && `Turma: ${turma}`, `Data: ${c.data || hojeEmManaus()}`].filter(Boolean);
+    return [
+      el('p', { classe: 'cabecalho-impressao', texto: partes.join(' · ') }),
+      el('h2', { texto: titulo }),
+      el('p', { classe: 'meta', texto: `${rotuloAula(t.aula)} · ${t.aula.assunto}` }),
+    ];
+  };
+
+  function editarCabecalho() {
+    const c = lerCabecalho();
+    const entrada = (valor, max) => el('input', { type: 'text', value: valor || '', maxlength: String(max) });
+    const escola = entrada(c.escola, 120);
+    const professor = entrada(c.professor, 80);
+    const turma = entrada(c.turma, 40);
+    const data = entrada(c.data, 20);
+    const j = janela('Cabeçalho para impressão', [
+      el('p', { classe: 'dica', texto: 'Aparece no plano, na avaliação e no gabarito impressos. Fica salvo só neste navegador.' }),
+      campo('Escola', escola),
+      campo('Professor(a)', professor),
+      campo('Turma', turma, 'Em branco: usa a turma da aula.'),
+      campo('Data', data, `Em branco: a data de hoje (${hojeEmManaus()}).`),
+    ], {
+      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', () => {
+        localStorage.setItem(CHAVE_CABECALHO, JSON.stringify({ escola: escola.value.trim(), professor: professor.value.trim(), turma: turma.value.trim(), data: data.value.trim() }));
+        j.fechar();
+        desenharAba();
+      }, 'botao botao-primario')],
+    });
+  }
+  const botaoCabecalho = () => botao('Cabeçalho', editarCabecalho);
 
   function barraAcoes(...itens) {
     return el('div', { classe: 'acoes' }, itens.filter(Boolean));
@@ -232,6 +274,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       barraAcoes(
         botao('✏️ Editar plano', editarPlano),
         botao('Imprimir / PDF', () => imprimir('plano')),
+        botaoCabecalho(),
         ativa('plano') ? null : botao('Gerar outro plano', () => gerar('plano', true)),
       ),
       ...(p.avisos || []).map((a) => el('p', { classe: 'aviso aviso-atencao', texto: `Atenção: ${a}` })),
@@ -423,6 +466,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       e.plano ? botao('➕ Do banco de questões', adicionarDoBanco) : null,
       prova ? botao('🔀 Versões A e B', criarVersoes) : null,
       prova ? botao('Imprimir para os alunos', () => imprimir('prova')) : null,
+      prova ? botaoCabecalho() : null,
     ));
     if (!prova) {
       conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'A avaliação está sendo gerada…' : 'A avaliação é criada a partir do plano, com gabarito conferido automaticamente (SymPy + IA).'));
@@ -556,7 +600,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const revisar = prova.questoes.filter((q) => q.verificacao && q.verificacao.confere !== true).map((q) => q.numero);
     const metodo = { 'sympy+ia': 'SymPy + IA', 'unidades+ia': 'unidades + IA', rubrica: 'rubrica do ENEM' }[v?.metodo] || 'IA';
     conteudo.append(
-      barraAcoes(botao('Imprimir gabarito', () => imprimir('gabarito'))),
+      barraAcoes(botao('Imprimir gabarito', () => imprimir('gabarito')), botaoCabecalho()),
       !v?.concluida
         ? el('p', { classe: 'aviso aviso-atencao', texto: 'Não foi possível conferir o gabarito automaticamente. Revise todas as respostas.' })
         : revisar.length
@@ -590,6 +634,92 @@ export async function telaAula(alvo, aulaId, ctx) {
       t.html = await montarPaginaInterativa(dadosDaPagina({ entrada: entrada(), plano: e.plano, visao: e.visao, deck: e.slides, interativa: e.interativa }));
     }
     return t.html;
+  }
+
+  // ---------- correção em lote e desempenho por habilidade ----------
+  function abaCorrecao() {
+    const e = estado();
+    const prova = e.prova;
+    const multiplas = prova?.questoes?.filter((q) => q.tipo === 'multipla') || [];
+    if (!multiplas.length) return conteudo.append(vazio('Gere a avaliação (com questões de múltipla escolha) para corrigir as respostas da turma aqui.'));
+    const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+    const exemplo = `Ana: ${multiplas.map(() => 'A').join(' ')}${e.versoes ? `\n12 (B): ${multiplas.map(() => 'C').join('')}` : ''}`;
+    const caixa = el('textarea', { rows: '8', placeholder: exemplo, 'aria-describedby': 'ajuda-correcao' });
+    if (e.correcao?.alunos) caixa.value = e.correcao.alunos.map((a) => `${a.nome}${a.versao === 'B' ? ' (B)' : ''}: ${a.respostas.map((r) => r || '-').join(' ')}`).join('\n');
+    const errosLeitura = el('div');
+
+    async function corrigir(texto) {
+      try {
+        const r = await post(`aulas/${t.aula.id}/correcao`, { texto });
+        t.aula.estado = { ...t.aula.estado, correcao: r.correcao };
+        desenharAba();
+        if (r.erros?.length) aviso(`${r.erros.length} linha(s) não foram lidas: confira abaixo.`, 'erro');
+        else aviso(r.correcao ? 'Correção salva.' : 'Correção apagada.');
+        if (r.erros?.length) substituir($('#erros-correcao') || errosLeitura, ...r.erros.map((x) => el('p', { classe: 'erro', texto: x })));
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    }
+
+    conteudo.append(
+      el('h2', { texto: 'Correção em lote' }),
+      el('p', { id: 'ajuda-correcao', classe: 'dica', texto: `Uma linha por aluno: nome ou número de chamada, dois-pontos e as letras das ${multiplas.length} questões de múltipla escolha, na ordem da prova${e.versoes ? '. Para a versão B, escreva (B) depois do nome' : ''}. Use "-" para questão em branco. Não digite dados sensíveis dos alunos.` }),
+      campo('Respostas da turma', caixa),
+      el('div', { id: 'erros-correcao' }),
+      barraAcoes(
+        botao('Corrigir', () => corrigir(caixa.value), 'botao botao-primario'),
+        e.correcao ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção desta avaliação?', 'Apagar')) corrigir(''); }) : null,
+      ),
+    );
+    if (!e.correcao?.alunos?.length) return;
+
+    // recalcula a partir das respostas salvas (o gabarito pode ter sido editado depois)
+    const r = resumoDaCorrecao(corrigirLote(e.correcao.alunos, prova, e.versoes), prova, e.plano);
+    const barra = (p) => el('span', { classe: 'barra-acerto', role: 'img', 'aria-label': `${pct(p)} de acerto` }, el('span', { style: `width:${Math.round((p || 0) * 100)}%`, classe: p != null && p < CORTE_REFORCO ? 'abaixo' : '' }));
+    anexar(conteudo, // anexar(): a ação de reforço é opcional (append(null) escreveria "null")
+      el('div', { classe: 'numeros' }, [
+        el('div', { classe: 'numero' }, [el('strong', { texto: String(r.alunos.length) }), el('span', { texto: 'alunos corrigidos' })]),
+        el('div', { classe: 'numero' }, [el('strong', { texto: pct(r.media) }), el('span', { texto: 'média de acertos' })]),
+        el('div', { classe: 'numero' }, [el('strong', { texto: String(r.grupoReforco.length) }), el('span', { texto: `abaixo de ${Math.round(CORTE_REFORCO * 100)}%` })]),
+      ]),
+      el('h3', { texto: 'Desempenho por habilidade da BNCC' }),
+      el('table', { classe: 'tabela' }, [
+        el('thead', {}, el('tr', {}, ['Habilidade', 'Questões', 'Acerto', ''].map((x) => el('th', { texto: x })))),
+        el('tbody', {}, r.porHabilidade.map((h) => el('tr', {}, [
+          el('td', {}, [el('strong', { texto: h.codigo || 'Sem habilidade indicada' }), h.descricao ? el('p', { classe: 'dica', texto: h.descricao }) : null].filter(Boolean)),
+          el('td', { texto: h.questoes.join(', ') }),
+          el('td', { texto: pct(h.percentual) }),
+          el('td', {}, barra(h.percentual)),
+        ]))),
+      ]),
+      el('h3', { texto: 'Sugestões de reforço' }),
+      el('ul', {}, r.sugestoes.map((s) => el('li', { texto: s }))),
+      r.porHabilidade.some((h) => h.percentual != null && h.percentual < CORTE_REFORCO) && t.aula.nivel !== 'reforco'
+        ? barraAcoes(botao('Criar versão de reforço desta aula', async () => {
+          try {
+            const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: 'reforco' });
+            aviso('Versão de reforço criada: o plano está sendo gerado.');
+            ctx.navegar(`#/aula/${aula.id}`);
+          } catch (erro) {
+            aviso(erro.message, 'erro');
+          }
+        }, 'botao botao-primario'))
+        : null,
+      el('h3', { texto: 'Por questão' }),
+      el('table', { classe: 'tabela' }, [
+        el('thead', {}, el('tr', {}, ['Questão', 'Habilidade', 'Acerto'].map((x) => el('th', { texto: x })))),
+        el('tbody', {}, r.porQuestao.map((q) => el('tr', {}, [el('td', { texto: String(q.numero) }), el('td', { texto: q.habilidade || '—' }), el('td', { texto: pct(q.percentual) })]))),
+      ]),
+      el('h3', { texto: 'Por aluno' }),
+      el('table', { classe: 'tabela' }, [
+        el('thead', {}, el('tr', {}, ['Aluno', 'Versão', 'Acertos', 'Nota (0 a 10)'].map((x) => el('th', { texto: x })))),
+        el('tbody', {}, r.alunos.map((a) => el('tr', {}, [
+          el('td', { texto: a.nome }), el('td', { texto: a.versao }), el('td', { texto: `${a.acertos} de ${a.total}` }),
+          el('td', { texto: (a.percentual * 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }),
+        ]))),
+      ]),
+      el('p', { classe: 'dica', texto: 'Só as questões de múltipla escolha entram na correção automática. As discursivas continuam com você.' }),
+    );
   }
 
   function abaInterativa() {
@@ -734,13 +864,18 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   function criarVersao() {
-    const nivel = seletor([['copia', 'Cópia idêntica (para editar)'], ...NIVEIS.filter(([v]) => v !== t.aula.nivel).map(([v, r]) => [v, `Versão ${r}`])], 'copia');
-    const j = janela('Criar versão desta aula', [
-      campo('Tipo', nivel, 'Uma versão de outro nível gera um novo plano adaptado; depois você gera os slides, a avaliação e a aula interativa dela.'),
+    const nivel = seletor([['copia', 'Mesmo nível'], ...NIVEIS.filter(([v]) => v !== t.aula.nivel).map(([v, r]) => [v, `Versão ${r}`])], 'copia');
+    const series = (materiaPorId(materia())?.etapas || [etapa()]).flatMap((e) => etapaPorId(e).series);
+    const serie = seletor(series.map((s) => [String(s), rotuloSerie(s, { longo: true })]), String(t.aula.serie));
+    const turma = seletor([['', 'Sem turma'], ...t.turmas.map((x) => [x.id, x.nome])], t.aula.turma_id || '');
+    const j = janela('Criar versão ou adaptar esta aula', [
+      campo('Nível', nivel, 'Mesmo nível e mesma série: cópia idêntica para editar. Outro nível ou outra série: um novo plano adaptado; depois você gera os slides, a avaliação e a aula interativa.'),
+      campo('Série', serie, 'Habilidades da BNCC que não existem na nova série são retiradas.'),
+      campo('Turma', turma),
     ], {
       acoes: [botao('Cancelar', () => j.fechar()), botao('Criar', async () => {
         try {
-          const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: nivel.value === 'copia' ? t.aula.nivel : nivel.value });
+          const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: nivel.value === 'copia' ? t.aula.nivel : nivel.value, serie: serie.value, turma_id: turma.value || null });
           j.fechar();
           aviso('Versão criada.');
           ctx.navegar(`#/aula/${aula.id}`);

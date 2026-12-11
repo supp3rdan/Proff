@@ -314,7 +314,7 @@ export async function telaTurmas(alvo) {
 export async function telaPainelTurma(alvo, turmaId) {
   substituir(alvo, carregando());
   try {
-    const { turma, aulas } = await get(`turmas/${turmaId}/painel`);
+    const { turma, aulas, habilidades = [] } = await get(`turmas/${turmaId}/painel`);
     const comEnvios = aulas.filter((a) => a.resumo.envios);
     const media = comEnvios.length ? comEnvios.reduce((s, a) => s + a.resumo.media, 0) / comEnvios.length : null;
     const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -341,6 +341,18 @@ export async function telaPainelTurma(alvo, turmaId) {
         ]),
         el('p', { classe: 'dica', texto: 'Os resultados vêm dos jogos da aula interativa aberta pelo link. Cada aluno informa só um apelido.' }),
       ]) : vazio('Nenhuma aula nesta turma. Escolha a turma ao criar uma aula ou na própria aula.'),
+      habilidades.length ? el('div', { classe: 'cartao' }, [
+        el('h2', { texto: 'Desempenho por habilidade da BNCC' }),
+        el('table', { classe: 'tabela' }, [
+          el('thead', {}, el('tr', {}, ['Habilidade', 'Aulas', 'Acerto'].map((x) => el('th', { texto: x })))),
+          el('tbody', {}, habilidades.map((h) => el('tr', {}, [
+            el('td', {}, [el('strong', { texto: h.codigo }), h.descricao ? el('p', { classe: 'dica', texto: h.descricao }) : null].filter(Boolean)),
+            el('td', { texto: String(h.aulas) }),
+            el('td', { texto: pct(h.percentual) }),
+          ]))),
+        ]),
+        el('p', { classe: 'dica', texto: 'Soma das correções em lote das avaliações (aba "Correção e habilidades" de cada aula). As habilidades com menor acerto aparecem primeiro.' }),
+      ]) : null,
     );
     renderizarMatematica(alvo);
   } catch (erro) {

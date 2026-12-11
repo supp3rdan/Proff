@@ -355,3 +355,11 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 @media (max-width: 760px) {
   .habilidade-opcao, .opcao-materia { min-height: 44px; }
 }
+
+/* Passo 5: status, cabeçalho de impressão e correção em lote */
+.grupo-status { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.cabecalho-impressao { font-size: .9rem; color: var(--suave); border-bottom: 1px solid var(--borda); padding-bottom: 6px; margin: 0 0 8px; }
+.barra-acerto { display: inline-block; width: 120px; height: 12px; background: var(--borda); border-radius: 6px; overflow: hidden; vertical-align: middle; }
+.barra-acerto > span { display: block; height: 100%; background: var(--verde, #1f7a4d); }
+.barra-acerto > span.abaixo { background: var(--vermelho); }
+#app textarea { width: 100%; font-family: ui-monospace, monospace; }

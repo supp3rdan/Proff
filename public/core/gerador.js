@@ -170,7 +170,13 @@ export async function formatarSlides(llm, entrada, secao, material) {
 export async function gerarQuestoes(llm, entrada, plano, visao, tipo) {
   if (!['multipla', 'discursiva'].includes(tipo)) throw new ErroEntrada('Tipo de questão inválido.');
   const { dados, provedor } = await llm.gerarJSON({ ...promptQuestoes(entrada, plano, visao, tipo), tarefa: `prova-${tipo}`, perfil: perfilDaMateria(entrada) });
-  const questoes = (Array.isArray(dados.questoes) ? dados.questoes : []).filter((q) => q && q.enunciado);
+  // habilidade avaliada por questão (para o painel por habilidade): só códigos do próprio plano
+  const codigos = (plano?.habilidades_bncc || []).map((h) => h.codigo);
+  const questoes = (Array.isArray(dados.questoes) ? dados.questoes : []).filter((q) => q && q.enunciado).map((q) => {
+    const codigo = String(q.habilidade || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const { habilidade, ...resto } = q;
+    return codigos.includes(codigo) ? { ...resto, habilidade: codigo } : resto;
+  });
   return { questoes, provedor };
 }
 

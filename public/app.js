@@ -3,6 +3,7 @@
 
 import { iniciarSessao, telaLogin, sair, sessao, nomeUsuario, abrirDefinirSenha } from './js/sessao.js?v=__VERSAO__';
 import { el, $, substituir, botao, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
+import { get } from './js/api.js?v=__VERSAO__';
 import { telaAula } from './js/views/aula.js?v=__VERSAO__';
 import {
   telaNovaAula, telaAulas, telaTurmas, telaPainelTurma, telaBimestre, telaSequencia, telaBanco, telaComunidade,
@@ -42,10 +43,27 @@ function desenharMenu() {
   );
 }
 
+/** Pedidos à IA que restam hoje (o limite diário vira à meia-noite de Manaus). */
+export async function atualizarUso() {
+  const selo = $('#status-uso');
+  if (!sessao.usuario) return (selo.hidden = true);
+  try {
+    const u = await get('uso');
+    selo.textContent = `${u.restantes} de ${u.limite} pedidos à IA hoje`;
+    selo.title = 'Cada geração faz vários pedidos à IA (um por etapa). O limite volta à meia-noite (horário de Manaus).';
+    selo.classList.toggle('status-alerta', u.restantes < Math.min(40, u.limite * 0.1));
+    selo.hidden = false;
+  } catch {
+    selo.hidden = true;
+  }
+}
+window.addEventListener('proff:uso', atualizarUso);
+
 async function rotear() {
   sairDaTela?.();
   sairDaTela = null;
   desenharMenu();
+  atualizarUso();
   if (!sessao.usuario) return telaLogin(app, () => { location.hash = location.hash || '#/aulas'; rotear(); });
 
   const [, rota, parametro] = (location.hash || '#/aulas').split('/');
