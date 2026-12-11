@@ -110,7 +110,7 @@ export const rotuloAula = (a) => `${rotuloSerie(a.serie)} · ${nomeMateria(a.mat
 export const NIVEIS = [['regular', 'Regular'], ['reforco', 'Reforço'], ['avancado', 'Avançado'], ['inclusao', 'Inclusão (DUA)']];
 export const rotuloNivel = (n) => (NIVEIS.find(([v]) => v === n) || NIVEIS[0])[1];
 
-export const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
+export const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Manaus' }) : '');
 
 export function carregando(texto = 'Carregando…') {
   return el('p', { classe: 'vazio', texto });

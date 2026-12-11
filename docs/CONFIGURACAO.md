@@ -38,7 +38,7 @@ O passo de URLs de login (Authentication → URL Configuration) é feito depois 
 | `GEMINI_API_KEY` | chave do Gemini (opcional, reserva) |
 | `OPENROUTER_API_KEY` | chave do OpenRouter (opcional, reserva) |
 | `WORKER_SECRET` | um texto aleatório longo (40+ caracteres), ex.: gerado em https://www.uuidgenerator.net/ juntando 2 UUIDs |
-| `LIMITE_DIARIO` | opcional; pedidos à IA por professor por dia (padrão 400) |
+| `LIMITE_DIARIO` | opcional; pedidos à IA por professor por dia (padrão 400). O dia vira à meia-noite de Manaus; o professor vê quantos restam no topo da tela |
 
    > Os segredos do GitHub (`GROK_API_SECRET_TRUE`, `API_KEY_GROQ`...) não podem ser lidos de volta: copie as chaves de novo nos sites dos provedores (ou crie novas).
 

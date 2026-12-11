@@ -12,7 +12,11 @@ Gerador de plano de aula, slides e prova com gabarito conferido, do 6º ano do E
 |---|---|
 | ![Formulário de nova aula: série, assunto, nível da turma e pedido do professor](docs/screenshots/geracao-de-aula.png) | ![Aba de slides de uma aula de Função afim, com os botões Apresentar e Baixar .pptx](docs/screenshots/slides.png) |
 
-Prints capturados no modo de demonstração (`npm run demo`), que roda sem Supabase e com IA simulada: para testar, entre com qualquer e-mail.
+| Fundamental 2: História do 7º ano | Ensino Médio: Redação da 3ª série |
+|---|---|
+| ![Plano de aula de História do 7º ano sobre as Grandes navegações, com as habilidades EF07HI06 e EF07HI02 no texto oficial da BNCC](docs/screenshots/fundamental-historia-7ano-plano.png) | ![Gabarito de Redação da 3ª série: questões sobre as competências do ENEM e a proposta de redação corrigida pela rubrica oficial](docs/screenshots/medio-redacao-3serie-gabarito-enem.png) |
+
+Prints capturados no modo de demonstração (`npm run demo`), que roda sem Supabase e com IA simulada (o conteúdo é de exemplo): para testar, entre com qualquer e-mail.
 
 ## Problema que resolve
 

@@ -848,7 +848,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         el('h3', { texto: 'Alunos' }),
         el('table', { classe: 'tabela' }, [
           el('thead', {}, el('tr', {}, ['Aluno', 'Acertos', 'Quando'].map((x) => el('th', { texto: x })))),
-          el('tbody', {}, r.alunos.map((x) => el('tr', {}, [el('td', { texto: x.apelido }), el('td', { texto: `${x.acertos} de ${x.total}` }), el('td', { texto: new Date(x.em).toLocaleString('pt-BR') })]))),
+          el('tbody', {}, r.alunos.map((x) => el('tr', {}, [el('td', { texto: x.apelido }), el('td', { texto: `${x.acertos} de ${x.total}` }), el('td', { texto: new Date(x.em).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' }) })]))),
         ])
       );
       renderizarMatematica(area);
