@@ -27,7 +27,7 @@ Principais funções: biblioteca de aulas com turma e bimestre · editor com "re
 | Ensino Fundamental, anos finais (6º ao 9º ano) | Língua Portuguesa, Matemática, Ciências, História, Geografia, Língua Inglesa, Arte, Educação Física |
 | Ensino Médio (1ª a 3ª série) | Língua Portuguesa e Literatura, Redação, Matemática, Física, Química, Biologia, História, Geografia, Filosofia, Sociologia, Língua Inglesa, Arte, Educação Física |
 
-Cada matéria tem prompt-base, roteiro de aula, assuntos sugeridos e habilidades BNCC próprios (`public/core/catalogo.js`, `prompt-base.js`, `bncc-dados.js`). Matemática tem todas as partes (plano, slides, prova conferida com SymPy e aula interativa). Nas outras matérias, o **plano de aula** e o **planejamento do bimestre** já funcionam; slides, avaliação e aula interativa aparecem como "em breve" até o validador de cada matéria ficar pronto.
+Cada matéria tem prompt-base, roteiro de aula, assuntos sugeridos e habilidades BNCC próprios (`public/core/catalogo.js`, `prompt-base.js`, `bncc-dados.js`). Todas as matérias têm as quatro partes (plano, slides, avaliação com gabarito conferido e aula interativa), cada uma com o seu validador (`public/core/validadores.js`); Matemática confere com SymPy. A tela marca "em breve" qualquer parte que um dia fique fora de `partes`.
 
 ## Stack
 
