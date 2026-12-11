@@ -239,11 +239,13 @@ test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () =
   assert.deepEqual(plano.etapas.map((e) => e.nome), ['Problematização', 'Contextualização', 'Análise de fontes históricas', 'Atividade e debate', 'Fechamento']);
   assert.ok(aula.estado.visao.fontes.length > 0);
 
-  // slides, prova e interativa: em preparação para História (passos seguintes)
+  // partes ainda sem validador próprio (Física do Ensino Médio) seguem em preparação
+  const fisica = (await chamar('POST', 'aulas', { token: caio, corpo: { serie: '1', materia: 'fisica', assunto: 'Movimento uniforme' } })).dados;
+  await esperarTarefa(caio, fisica.tarefa.id);
   for (const tipo of ['slides', 'prova', 'interativa']) {
-    const r = await chamar('POST', `aulas/${aula.id}/gerar`, { token: caio, corpo: { tipo } });
+    const r = await chamar('POST', `aulas/${fisica.aula.id}/gerar`, { token: caio, corpo: { tipo } });
     assert.equal(r.status, 409, tipo);
-    assert.match(r.dados.erro, /em preparação para História/);
+    assert.match(r.dados.erro, /em preparação para Física/);
   }
   // gerar o plano de novo continua permitido
   const denovo = (await chamar('POST', `aulas/${aula.id}/gerar`, { token: caio, corpo: { tipo: 'plano' } })).dados;
@@ -287,9 +289,9 @@ test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () =
   assert.deepEqual(s.detalhes.planejamento.competencias_especificas, [], 'no Fundamental as habilidades não são numeradas por competência');
 });
 
-test('Ciências e Língua Portuguesa do Fundamental 2: slides, prova com conferência, interativa e gabarito no demo', async () => {
+test('Fundamental 2 completo: slides, prova com conferência, interativa e gabarito de cada matéria no demo', async () => {
   const eva = await login('eva@escola.br');
-  for (const [materia, serie, assunto] of [['ciencias', '8', 'Densidade e flutuação'], ['lingua_portuguesa', '7', 'Crônica']]) {
+  for (const [materia, serie, assunto] of [['ciencias', '8', 'Densidade e flutuação'], ['lingua_portuguesa', '7', 'Crônica'], ['historia', '7', 'Grandes navegações'], ['geografia', '6', 'Mapas e escala'], ['lingua_inglesa', '7', 'Simple present'], ['arte', '8', 'Cores'], ['educacao_fisica', '6', 'Handebol']]) {
     const criada = (await chamar('POST', 'aulas', { token: eva, corpo: { etapa: 'fundamental', serie, materia, assunto } })).dados;
     assert.equal((await esperarTarefa(eva, criada.tarefa.id)).status, 'pronta', `${materia}: plano`);
     const gerar = async (tipo) => {

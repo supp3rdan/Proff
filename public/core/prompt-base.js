@@ -23,7 +23,10 @@ const CIENCIAS = {
   visao: '"formulas": [{ "latex": "LaTeX sem $ (deixe a lista vazia se o tema não tiver fórmulas)", "significado": "string, com a unidade de cada grandeza" }],\n  "experimento_sugerido": "string (materiais simples e seguros; vazio se não couber)"',
 };
 
+const PROVA_HUMANAS = 'Questões de interpretação trazem a fonte (texto, trecho, dado ou descrição de mapa/imagem) dentro do enunciado, com autor ou instituição e ano só se tiver certeza. Datas, nomes e dados só quando tiver certeza; dado numérico sempre com fonte e ano. Nas discursivas, a resposta esperada é a ideia central em uma ou duas frases.\n';
+
 const humanas = (contextualizacao, fonte, regras) => ({
+  prova: PROVA_HUMANAS,
   regras,
   roteiro: [
     { nome: 'Problematização', instrucoes: 'Pergunta ou situação que liga o tema ao presente e à realidade dos alunos; levantamento do que a turma já sabe.' },
@@ -93,6 +96,7 @@ const BASES = {
       { nome: 'Prática', instrucoes: 'Atividades de listening (com o script), speaking, reading ou writing.' },
       FECHAMENTO,
     ],
+    prova: 'As questões são em inglês simples, adequado à série, com o texto ou a frase dentro do enunciado; questão de listening traz o script entre aspas, para o professor ler em voz alta. Só uma alternativa correta e sem pegadinhas de ortografia.\n',
     visao: '"vocabulario": [{ "palavra": "string em inglês", "pronuncia": "pronúncia aproximada", "traducao": "string" }]',
   },
   arte: {
@@ -104,6 +108,7 @@ const BASES = {
       { nome: 'Socialização e avaliação', instrucoes: 'Apresentação dos trabalhos e conversa com critérios de avaliação criativa.' },
       FECHAMENTO,
     ],
+    prova: 'Cite obras e artistas só se tiver certeza (autor, ano e técnica corretos); as questões avaliam observação, linguagem artística e contexto, nunca decorar datas. Discursivas aceitam respostas diferentes, com os critérios na resolução.\n',
     visao: '"obras_referencia": [{ "obra": "string", "artista": "string", "ano": "string (vazio se não tiver certeza)" }]',
   },
   educacao_fisica: {
@@ -115,6 +120,7 @@ const BASES = {
       { nome: 'Volta à calma', instrucoes: 'Alongamento e respiração.' },
       { nome: 'Roda de conversa', instrucoes: 'Reflexão sobre a prática e fechamento da aula.' },
     ],
+    prova: 'As questões avaliam regras, fundamentos, saúde e segurança da prática corporal (não o desempenho físico do aluno). Discursivas pedem justificativa com as próprias palavras.\n',
     visao: '"materiais": ["materiais simples necessários"]',
   },
 };

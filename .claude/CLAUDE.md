@@ -1,6 +1,6 @@
 # CLAUDE.md — Proff
 
-Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interativa, 6º ano EF à 3ª série EM, 14 matérias (Matemática, Língua Portuguesa e Ciências completas; demais só plano/planejamento até ter validador). Produção: https://proff-math.vercel.app (Vercel + Supabase). Idioma do código, UI e commits: **pt-BR**.
+Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interativa, 6º ano EF à 3ª série EM, 14 matérias (Matemática e as 8 do Fundamental 2 completas; as só do Ensino Médio — Física, Química, Biologia, Filosofia, Sociologia, Redação — só plano/planejamento até ter validador). Produção: https://proff-math.vercel.app (Vercel + Supabase). Idioma do código, UI e commits: **pt-BR**.
 
 ## 1. Stack e comandos
 
@@ -48,8 +48,8 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Regras, roteiro e campos da visão por matéria; assuntos sugeridos | `public/core/prompt-base.js`; `public/core/assuntos.js` |
 | Provedores/modelos, fallback, `corrigirChaves`, mock | `public/core/llm.js`, `public/core/mock.js` |
 | Prompts (`regras(entrada)` por matéria, marca `[materia:id]` p/ mock), níveis | `public/core/prompts.js` |
-| Validadores por matéria (estrutura das questões, `[CONFERIR]`, grandezas/unidades e segurança de experimentos em Ciências, texto-base em LP), mock de LP/Ciências | `public/core/validadores.js`, `public/core/mock-materias.js` |
-| Partes da aula por matéria (`secoesDaMateria`: LP/Ciências têm 4 partes, sem "Fórmulas"; slides levam `secaoTitulo`) | `public/core/estrutura.js` |
+| Validadores por matéria (estrutura das questões, `[CONFERIR]`, unidades/segurança em Ciências, texto-base em LP, datas/séculos em História/Geografia/Arte, dado com fonte em Geografia, texto em inglês, plano de Ed. Física), mock das matérias liberadas | `public/core/validadores.js`, `public/core/mock-materias.js` |
+| Partes da aula por matéria (`secoesDaMateria`: todas fora de Matemática têm 4 partes, sem "Fórmulas"; slides levam `secaoTitulo`) | `public/core/estrutura.js` |
 | Geração/validação (`validarEntrada`, `entradaDaAula`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
 | Estrutura de seções da aula | `public/core/estrutura.js` |
 | Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |

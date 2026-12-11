@@ -112,6 +112,140 @@ const AJUSTES_DA_MATERIA = {
   },
 };
 
+const SEM_FORMULAS = true;
+const humanas = (fonte) => ({
+  semFormulas: SEM_FORMULAS,
+  secoes: {
+    introducao: { titulo: 'Problematização', subtitulo: 'Uma pergunta que liga o tema ao presente', etapa: 'Problematização' },
+    teoria: {
+      titulo: 'Contextualização', subtitulo: 'Quando, onde, quem e por quê', etapa: 'Contextualização',
+      instrucoes: 'Explique o tema com clareza: quando, onde, quem e por quê, em linguagem acessível. Datas, nomes e dados só com certeza (o que for incerto leva [CONFERIR]). Use "destaque" para a ideia-chave.',
+    },
+    aplicacoes: {
+      titulo: fonte.titulo, subtitulo: fonte.subtitulo, etapa: fonte.etapa,
+      instrucoes: fonte.instrucoes,
+      material: '"exemplos": 1 ou 2 análises { "enunciado" (a fonte, com autor/instituição, título e ano só se tiver certeza, e a pergunta), "passos" (leitura guiada, um passo por item), "resposta" (o que a turma deve concluir) }.',
+      slides: 'slides do tipo "exemplo" (titulo, enunciado = a fonte e a pergunta, passos = leitura guiada, resposta = conclusão esperada), um por análise.',
+      artigo: '"paragrafos": 1 parágrafo de introdução. "exemplos": 1 a 2 análises guiadas com passos curtos. "caixas": 1 "atencao" lembrando de checar a fonte.',
+    },
+    pratica: {
+      titulo: 'Atividade e debate', subtitulo: 'Agora é com a turma', etapa: 'Atividade e debate',
+      instrucoes: 'Atividade em grupo ou debate guiado, com papéis e regras claras, e perguntas de revisão (tipo "exercicio") que aceitam argumentos diferentes, desde que fundamentados.',
+      material: '"exercicios": 2 ou 3 atividades { "enunciado" (pergunta, estudo de caso ou tema de debate), "resposta" (pontos esperados na resposta) }.',
+      slides: 'slides do tipo "exercicio" (titulo, enunciado, resposta = pontos esperados), um por atividade.',
+      artigo: '"paragrafos": 1 parágrafo curto. "exercicios": 3 a 4 perguntas com a resposta esperada e uma dica.',
+    },
+  },
+});
+
+const AJUSTES_NOVOS = {
+  historia: humanas({
+    titulo: 'Análise de fontes históricas', subtitulo: 'O que o documento diz e o que ele deixa de dizer', etapa: 'Análise de fontes históricas',
+    instrucoes: 'Leitura guiada de uma fonte histórica que exista de verdade (documento, imagem, mapa ou objeto), com a referência. Se não tiver certeza da referência, descreva o tipo de fonte e peça ao professor que escolha uma. Quem produziu, para quem e com que intenção.',
+  }),
+  geografia: humanas({
+    titulo: 'Leitura de mapas e dados', subtitulo: 'Interpretar o espaço com mapas, gráficos e tabelas', etapa: 'Leitura de mapas e dados',
+    instrucoes: 'Interpretação de mapa, gráfico, tabela ou imagem de satélite, com a fonte (IBGE, INPE, ONU...) e o ano. Sem números inventados: se não souber o dado, indique onde o professor pode buscá-lo.',
+  }),
+  lingua_inglesa: {
+    semFormulas: SEM_FORMULAS,
+    secoes: {
+      introducao: {
+        titulo: 'Warm-up', subtitulo: 'Vamos aquecer em inglês', etapa: 'Aquecimento (warm-up)',
+        instrucoes: 'Atividade rápida em inglês que ativa o que a turma já sabe sobre o tema: perguntas simples, imagem ou mímica.',
+        material: '"conteudo": 3 a 5 perguntas ou comandos curtos EM INGLÊS para o aquecimento, cada um seguido da tradução entre parênteses.',
+        slides: 'slides do tipo "conteudo": cada tópico é uma frase curta em inglês (com a tradução entre parênteses). Sem fórmulas.',
+        artigo: '"paragrafos": 2 parágrafos curtos em português que apresentam o tema, com 2 ou 3 frases em inglês. "caixas": 1 "curiosidade".',
+      },
+      teoria: {
+        titulo: 'Vocabulário', subtitulo: 'Palavras e expressões novas', etapa: 'Vocabulário',
+        instrucoes: 'Palavras e expressões novas em inglês, cada uma com pronúncia aproximada para brasileiros e um exemplo de uso. Use "destaque" para a palavra mais importante.',
+        material: '"conteudo": 6 a 10 itens no formato "palavra (pronúncia aproximada) = tradução: frase de exemplo em inglês". "ideias_chave": 2 a 3 dicas de pronúncia ou de uso.',
+        slides: 'slides do tipo "conteudo": titulo, topicos = "palavra (pronúncia) = tradução" e destaque = a palavra-chave. Sem fórmulas.',
+        artigo: '"paragrafos": 2 a 3 parágrafos em português que ensinam o vocabulário, com a pronúncia aproximada de cada palavra. SEM fórmulas. "caixas": 1 "definicao" e 1 "dica".',
+      },
+      aplicacoes: {
+        titulo: 'Language in use', subtitulo: 'A estrutura em uso', etapa: 'Uso da língua',
+        instrucoes: 'Diálogo ou texto curto em inglês simples mostrando a estrutura em uso, e a explicação em português, passo a passo.',
+        material: '"exemplos": 2 ou 3 situações { "enunciado" (frase ou diálogo curto em inglês), "passos" (explicação da estrutura em português), "resposta" (a frase correta ou a tradução) }.',
+        slides: 'slides do tipo "exemplo" (titulo, enunciado = frase ou diálogo em inglês, passos = explicação em português, resposta), um por situação.',
+        artigo: '"paragrafos": 1 parágrafo. "exemplos": 2 a 3 frases ou diálogos em inglês com a explicação em passos curtos. "caixas": 1 "atencao" sobre um erro comum de brasileiros.',
+      },
+      pratica: {
+        titulo: 'Practice', subtitulo: 'Listening, speaking, reading e writing', etapa: 'Prática',
+        instrucoes: 'Atividades de listening (com o script do áudio para o professor ler em voz alta), speaking, reading ou writing, com a resposta esperada.',
+        material: '"exercicios": 3 atividades { "enunciado" (em inglês; no listening, comece com "Listen:" e traga o script entre aspas), "resposta" }.',
+        slides: 'slides do tipo "exercicio" (titulo, enunciado em inglês, resposta), um por atividade.',
+        artigo: '"paragrafos": 1 parágrafo curto. "exercicios": 3 a 4 atividades em inglês com resposta e uma dica em português.',
+      },
+    },
+  },
+  arte: {
+    semFormulas: SEM_FORMULAS,
+    secoes: {
+      introducao: {
+        titulo: 'Apreciação', subtitulo: 'Olhar, escutar e perceber', etapa: 'Apreciação',
+        instrucoes: 'Observação e leitura de uma obra ou manifestação artística que exista de verdade, com artista, ano e técnica só se tiver certeza; na dúvida, descreva o tipo de obra e peça ao professor que escolha uma.',
+        material: '"conteudo": 3 a 6 frases: a obra ou manifestação (com artista, ano e técnica só se tiver certeza), perguntas de observação (o que vemos, que sensações, que cores e formas).',
+        slides: 'slides do tipo "conteudo": a obra e perguntas de observação. Sem fórmulas.',
+        artigo: '"paragrafos": 2 parágrafos que convidam a observar a obra. "caixas": 1 "curiosidade".',
+      },
+      teoria: {
+        titulo: 'Contextualização', subtitulo: 'Época, lugar e linguagem artística', etapa: 'Contextualização',
+        instrucoes: 'Contexto histórico e cultural, linguagem artística e técnica, em linguagem simples. Datas e nomes só com certeza.',
+      },
+      aplicacoes: {
+        titulo: 'Proposta prática', subtitulo: 'Vamos criar', etapa: 'Proposta prática',
+        instrucoes: 'Criação com materiais acessíveis e baratos (papel, lápis, sucata, corpo e voz), em passos numerados; avise sobre riscos (tesoura, cola quente, tinta) e adapte para quem tem limitações.',
+        material: '"exemplos": 1 ou 2 propostas { "enunciado" (o desafio criativo e os materiais), "passos" (um passo por item), "resposta" (o que se espera do resultado) }.',
+        slides: 'slides do tipo "exemplo" (titulo, enunciado = desafio e materiais, passos, resposta = resultado esperado), um por proposta.',
+        artigo: '"paragrafos": 1 parágrafo. "exemplos": 1 a 2 propostas com passos curtos. "caixas": 1 "dica" de materiais alternativos.',
+      },
+      pratica: {
+        titulo: 'Socialização e avaliação', subtitulo: 'Mostrar, conversar e avaliar', etapa: 'Socialização e avaliação',
+        instrucoes: 'Apresentação dos trabalhos e conversa com critérios de avaliação criativa (processo, uso da linguagem, ousadia, cuidado).',
+        material: '"exercicios": 2 ou 3 perguntas para a roda de conversa e critérios { "enunciado", "resposta" (o que se espera ouvir ou o critério) }.',
+        slides: 'slides do tipo "exercicio" (titulo, enunciado, resposta = o que se espera), um por pergunta ou critério.',
+        artigo: '"paragrafos": 1 parágrafo curto. "exercicios": 3 perguntas de reflexão com resposta esperada e uma dica.',
+      },
+    },
+  },
+  educacao_fisica: {
+    semFormulas: SEM_FORMULAS,
+    secoes: {
+      introducao: {
+        titulo: 'Acolhida e aquecimento', subtitulo: 'Preparar o corpo e a turma', etapa: 'Acolhida e aquecimento',
+        instrucoes: 'Conversa inicial sobre a prática e aquecimento articular e cardiovascular em passos curtos, com tempo de cada um.',
+        material: '"conteudo": 4 a 6 passos curtos do aquecimento (cada um com o tempo) e 1 pergunta de abertura sobre a prática.',
+        slides: 'slides do tipo "conteudo": cada tópico é um passo do aquecimento com o tempo. Sem fórmulas.',
+        artigo: '"paragrafos": 2 parágrafos que explicam por que aquecer. "caixas": 1 "dica".',
+      },
+      teoria: {
+        titulo: 'Atividade principal', subtitulo: 'A prática corporal do dia', etapa: 'Atividade principal',
+        instrucoes: 'Prática corporal com regras, organização da turma e variações para quadra, pátio ou sala. Use "destaque" para a regra mais importante.',
+        material: '"conteudo": 6 a 10 itens: objetivo da atividade, regras, organização da turma (grupos, rodízio) e variações para quadra, pátio ou sala. "ideias_chave": 2 a 3 regras de convivência.',
+        slides: 'slides do tipo "conteudo" (titulo, topicos = regras e organização, destaque = regra principal). Sem fórmulas.',
+        artigo: '"paragrafos": 3 a 5 parágrafos que explicam a atividade, os fundamentos e as regras. SEM fórmulas. "caixas": 1 "definicao" e 1 "dica".',
+      },
+      aplicacoes: {
+        titulo: 'Adaptações e segurança', subtitulo: 'Todos participam, com cuidado', etapa: 'Adaptações e segurança',
+        instrucoes: 'Ajustes para alunos com limitação física ou deficiência (a atividade muda, ninguém fica de fora) e cuidados de segurança com espaço, materiais e hidratação.',
+        material: '"exemplos": 2 ou 3 situações { "enunciado" (a limitação ou o risco), "passos" (como adaptar ou prevenir, um por item), "resposta" (como todos participam com segurança) }.',
+        slides: 'slides do tipo "exemplo" (titulo, enunciado = situação, passos = adaptação ou cuidado, resposta), um por situação.',
+        artigo: '"paragrafos": 1 parágrafo. "exemplos": 2 a 3 situações com adaptações em passos curtos. "caixas": 1 "atencao" sobre segurança.',
+      },
+      pratica: {
+        titulo: 'Volta à calma e conversa', subtitulo: 'Desacelerar e refletir', etapa: 'Volta à calma',
+        instrucoes: 'Alongamento e respiração, e uma roda de conversa sobre a prática (o que aprendemos, como nos sentimos, o que melhorar).',
+        material: '"exercicios": 2 ou 3 itens { "enunciado" (exercício de alongamento ou pergunta da roda de conversa), "resposta" (como fazer ou o que se espera ouvir) }.',
+        slides: 'slides do tipo "exercicio" (titulo, enunciado, resposta), um por alongamento ou pergunta.',
+        artigo: '"paragrafos": 1 parágrafo curto. "exercicios": 3 itens (alongamentos ou perguntas de reflexão) com resposta e uma dica.',
+      },
+    },
+  },
+};
+Object.assign(AJUSTES_DA_MATERIA, AJUSTES_NOVOS);
+
 /**
  * Partes da aula da matéria, já numeradas. Matemática (e as matérias sem ajuste) usa as 5 partes padrão.
  */

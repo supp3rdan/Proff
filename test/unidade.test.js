@@ -49,8 +49,8 @@ test('catálogo: etapas, séries e matérias', async () => {
   assert.equal(c.nomeMateria('lingua_portuguesa', 'medio'), 'Língua Portuguesa e Literatura');
   assert.equal(c.materiaNaEtapa('redacao', 'fundamental'), false);
   assert.equal(c.parteDisponivel('matematica', 'slides'), true);
-  // fora da Matemática, uma parte só é liberada quando a matéria tem validador próprio (Passo 2: Língua Portuguesa e Ciências)
-  const completas = ['matematica', 'lingua_portuguesa', 'ciencias'];
+  // fora da Matemática, uma parte só é liberada quando a matéria tem validador próprio (Passos 2 e 3: todas as matérias do Fundamental 2)
+  const completas = ['matematica', 'lingua_portuguesa', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica'];
   for (const m of c.MATERIAS) assert.deepEqual(m.partes, completas.includes(m.id) ? ['plano', 'slides', 'prova', 'interativa'] : ['plano'], m.id);
   // todas as matérias têm prompt-base e assuntos sugeridos em todas as séries da etapa
   const { baseDaMateria, etapasDoPlano } = await import('../public/core/prompt-base.js');
@@ -475,7 +475,7 @@ test('validadores: estrutura das questões e texto-base (Língua Portuguesa)', a
 test('partes da aula por matéria: sem "Fórmulas" fora das matérias de fórmulas, numeradas e com roteiro do plano', async () => {
   const { secoesDaMateria, SECOES, montarApresentacao } = await import('../public/core/estrutura.js');
   assert.equal(secoesDaMateria('matematica'), SECOES);
-  for (const m of ['lingua_portuguesa', 'ciencias']) {
+  for (const m of ['lingua_portuguesa', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica']) {
     const partes = secoesDaMateria(m);
     assert.deepEqual(partes.map((p) => p.id), ['introducao', 'teoria', 'aplicacoes', 'pratica'], m);
     assert.deepEqual(partes.map((p) => p.numero), [1, 2, 3, 4]);
@@ -488,4 +488,27 @@ test('partes da aula por matéria: sem "Fórmulas" fora das matérias de fórmul
   assert.ok(deck.slides.every((s) => s.tipo !== 'secao' || s.secao !== 'formulas'));
   assert.equal(deck.slides.find((s) => s.tipo === 'secao').titulo, 'Explanação dos conceitos');
   assert.equal(deck.slides.find((s) => s.titulo === 'a').secaoTitulo, 'Explanação dos conceitos');
+});
+
+test('validadores: datas, séculos, dados com fonte, inglês e plano de Educação Física', async () => {
+  const v = await import('../public/core/validadores.js');
+  assert.deepEqual(v.problemasDeDatas('Cabral chegou ao Brasil em 1500, no século XVI.'), []);
+  assert.match(v.problemasDeDatas('A Revolução foi no século XVIII, em 1492.')[0], /1492/);
+  assert.match(v.problemasDeDatas('Em 2090 isso aconteceu.')[0], /futuro/);
+  assert.deepEqual(v.problemasDeDatas('Em 300 a.C., no século IV, em 1492.'), [], 'a.C. fica de fora');
+  assert.equal(v.dadoSemFonte('O Brasil tem 200 milhões de habitantes.'), true);
+  assert.equal(v.dadoSemFonte('Segundo o IBGE (2022), o Brasil tem 203 milhões de habitantes.'), false);
+  assert.ok(v.palavrasEmIngles('She goes to school at eight.') >= 3);
+  assert.equal(v.palavrasEmIngles('A raiz quadrada de nove'), 0);
+  const q = { numero: 1, tipo: 'multipla', enunciado: 'Qual a capital da França?', alternativas: ['a', 'b', 'c', 'd', 'e'], resposta: 'A' };
+  assert.equal(v.validarQuestoesDaMateria('lingua_inglesa', [q]), 1);
+  const dado = { numero: 2, tipo: 'discursiva', enunciado: 'A cidade tem 3 milhões de habitantes. Explique.', alternativas: [], resposta: 'x' };
+  assert.equal(v.validarQuestoesDaMateria('geografia', [dado]), 1);
+  const [s1] = v.marcarDatasNosSlides([{ tipo: 'conteudo', titulo: 'Colombo', topicos: ['Chegou em 1592, no século XV'], notas: '' }]);
+  assert.match(s1.notas, /Confira as datas/);
+  // Educação Física: aquecimento, volta à calma e soma dos tempos
+  const plano = { duracao: '2 aulas de 50 minutos', etapas: [{ nome: 'Atividade principal', duracao: '40 min', descricao: 'Jogo.' }, { nome: 'Roda de conversa', duracao: '10 min', descricao: 'Conversa.' }] };
+  const avisos = v.avisosDoPlano('educacao_fisica', plano, {});
+  assert.ok(avisos.some((a) => /aquecimento/.test(a)) && avisos.some((a) => /volta à calma/.test(a)) && avisos.some((a) => /somam 50 min/.test(a)), avisos.join('|'));
+  assert.deepEqual(v.avisosDoPlano('matematica', plano, {}), []);
 });

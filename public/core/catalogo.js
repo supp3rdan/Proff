@@ -58,13 +58,13 @@ export const MATERIAS = [
   { id: 'fisica', nome: 'Física', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
   { id: 'quimica', nome: 'Química', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'matematica', exatas: true, partes: SO_PLANO },
   { id: 'biologia', nome: 'Biologia', etapas: ['medio'], area: 'natureza', componentes: { medio: ['CNT'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'historia', nome: 'História', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['HI'], medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'geografia', nome: 'Geografia', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['GE'], medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
+  { id: 'historia', nome: 'História', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['HI'], medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
+  { id: 'geografia', nome: 'Geografia', etapas: ['fundamental', 'medio'], area: 'humanas', componentes: { fundamental: ['GE'], medio: ['CHS'] }, perfil: 'texto', partes: PARTES },
   { id: 'filosofia', nome: 'Filosofia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
   { id: 'sociologia', nome: 'Sociologia', etapas: ['medio'], area: 'humanas', componentes: { medio: ['CHS'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'lingua_inglesa', nome: 'Língua Inglesa', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LI'], medio: ['LGG'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'arte', nome: 'Arte', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['AR'], medio: ['LGG'] }, perfil: 'texto', partes: SO_PLANO },
-  { id: 'educacao_fisica', nome: 'Educação Física', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['EF'], medio: ['LGG'] }, perfil: 'texto', partes: SO_PLANO },
+  { id: 'lingua_inglesa', nome: 'Língua Inglesa', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['LI'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },
+  { id: 'arte', nome: 'Arte', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['AR'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },
+  { id: 'educacao_fisica', nome: 'Educação Física', etapas: ['fundamental', 'medio'], area: 'linguagens', componentes: { fundamental: ['EF'], medio: ['LGG'] }, perfil: 'texto', partes: PARTES },
 ];
 export const IDS_MATERIAS = MATERIAS.map((m) => m.id);
 export const MATERIA_PADRAO = 'matematica';

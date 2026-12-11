@@ -165,6 +165,77 @@ export function garantirSegurancaNoPlano(plano) {
 }
 
 // ---------------------------------------------------------------------------
+// Datas, séculos e dados (História, Geografia, Arte...)
+// ---------------------------------------------------------------------------
+
+const ANO_ATUAL = 2026;
+const ROMANOS = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+function deRomano(r) {
+  let total = 0;
+  for (let i = 0; i < r.length; i++) {
+    const v = ROMANOS[r[i]];
+    total += v < (ROMANOS[r[i + 1]] || 0) ? -v : v;
+  }
+  return total;
+}
+
+/** Problemas de datas num texto: ano no futuro e ano fora do século citado na mesma frase. */
+export function problemasDeDatas(texto) {
+  const problemas = [];
+  for (const frase of String(texto || '').split(/(?<=[.;!?])\s+|\n/)) {
+    if (/\ba\.\s?C\.|\bantes de cristo\b/i.test(frase)) continue;
+    const anos = [...frase.matchAll(/\b(1\d{3}|2\d{3})\b/g)].map((m) => Number(m[1]));
+    for (const ano of anos) if (ano > ANO_ATUAL && !/\b(proje[cç][aã]o|previs|at[eé]|meta|2030|agenda)\b/i.test(frase)) problemas.push(`O ano ${ano} está no futuro.`);
+    const seculos = [...frase.matchAll(/s[eé]culos?\s+([IVXLC]+)\b/g)].map((m) => deRomano(m[1])).filter((n) => n > 0 && n < 30);
+    if (seculos.length === 1 && anos.length) {
+      const [n] = seculos;
+      for (const ano of anos) if (ano <= ANO_ATUAL && (ano < (n - 1) * 100 || ano > n * 100)) problemas.push(`O ano ${ano} não combina com o século citado em "${frase.trim().slice(0, 40)}…".`);
+    }
+  }
+  return [...new Set(problemas)];
+}
+
+const DADO_NUMERICO = /\d[\d.,]*\s*(milh[õo]es|milh[ãa]o|bilh[õo]es|mil habitantes|habitantes|%|por cento|km²|km2)/i;
+const TEM_FONTE = /\b(ibge|inpe|onu|fonte|segundo|censo|pnad|embrapa|\b(19|20)\d{2}\b)/i;
+/** Dado estatístico sem fonte nem ano. */
+export const dadoSemFonte = (texto) => DADO_NUMERICO.test(texto) && !TEM_FONTE.test(texto);
+
+const PALAVRAS_EN = new Set(['the', 'is', 'are', 'am', 'an', 'and', 'in', 'on', 'at', 'to', 'of', 'he', 'she', 'it', 'they', 'we', 'you', 'i', 'my', 'his', 'her', 'every', 'does', 'do', 'not', 'what', 'where', 'when', 'who', 'with', 'for', 'from', 'she', 'has', 'have', 'like', 'likes', 'goes', 'go', 'wakes', 'up', 'day']);
+/** Quantidade de palavras comuns do inglês no texto (heurística para "tem texto em inglês?"). */
+export const palavrasEmIngles = (texto) => String(texto).toLowerCase().match(/[a-z']+/g)?.filter((w) => PALAVRAS_EN.has(w)).length || 0;
+
+/** Datas fora do lugar nos slides: marca a observação do professor (a IA não é consultada). */
+export function marcarDatasNosSlides(slides) {
+  return slides.map((s) => {
+    const problemas = problemasDeDatas(textoDoSlide(s));
+    return problemas.length ? { ...s, notas: `${s.notas ? `${s.notas} ` : ''}⚠ Confira as datas deste slide: ${problemas.join(' ')}` } : s;
+  });
+}
+
+const HUMANAS_E_ARTE = ['historia', 'geografia', 'filosofia', 'sociologia', 'arte'];
+
+/** Avisos sobre o plano de aula (lista de textos). */
+export function avisosDoPlano(materia, plano, visao) {
+  const avisos = [];
+  const texto = [plano?.titulo, ...(plano?.objetivos || []), ...(plano?.etapas || []).map((e) => e.descricao), ...(visao?.fontes || []).map((f) => `${f.descricao} ${f.referencia}`)].join('. ');
+  if (HUMANAS_E_ARTE.includes(materia)) avisos.push(...problemasDeDatas(texto));
+  if (materia === 'educacao_fisica' && Array.isArray(plano?.etapas)) {
+    const nomes = plano.etapas.map((e) => e.nome.toLowerCase()).join(' ');
+    if (!/aquec/.test(nomes)) avisos.push('O plano não tem aquecimento.');
+    if (!/calma|alongamento/.test(nomes)) avisos.push('O plano não tem volta à calma.');
+    const minutos = (t) => Number(String(t).match(/\d+/)?.[0]) || 0;
+    const soma = plano.etapas.reduce((n, e) => n + minutos(e.duracao), 0);
+    const total = (() => {
+      const m = String(plano.duracao || '').match(/(\d+)\s*aulas?\s*de\s*(\d+)/i);
+      return m ? Number(m[1]) * Number(m[2]) : minutos(plano.duracao);
+    })();
+    if (total && soma && Math.abs(soma - total) > 10) avisos.push(`As etapas somam ${soma} min, mas a aula tem ${total} min.`);
+    if (riscosDoTexto(texto).length && !PALAVRAS_DE_SEGURANCA.test(`${plano.adaptacoes || ''} ${texto}`)) avisos.push('A atividade tem riscos e o plano não traz cuidados de segurança.');
+  }
+  return [...new Set(avisos)];
+}
+
+// ---------------------------------------------------------------------------
 // Validação das questões
 // ---------------------------------------------------------------------------
 
@@ -203,6 +274,13 @@ function alertasDaMateria(materia, q) {
     const riscos = riscosDoTexto(q.enunciado);
     if (riscos.length && q.tipo !== 'multipla' && !PALAVRAS_DE_SEGURANCA.test(q.enunciado)) alertas.push('A questão cita uma atividade com risco sem aviso de segurança.');
   }
+  if (HUMANAS_E_ARTE.includes(materia)) {
+    for (const p of problemasDeDatas(`${q.enunciado}. ${(q.alternativas || []).join('. ')}. ${q.resposta}`)) alertas.push(p);
+  }
+  if (['geografia', 'sociologia'].includes(materia) && dadoSemFonte(q.enunciado)) alertas.push('A questão traz um dado numérico sem fonte nem ano.');
+  if (materia === 'lingua_inglesa' && palavrasEmIngles(`${q.enunciado} ${(q.alternativas || []).join(' ')}`) < 2 && !/vocabul|tradu|significa|pron[uú]ncia|ingl[eê]s/i.test(q.enunciado)) {
+    alertas.push('A questão de Inglês não traz texto ou frase em inglês.');
+  }
   if (materia === 'lingua_portuguesa' && CITA_TEXTO.test(q.enunciado) && !temTextoNoEnunciado(q.enunciado)) {
     alertas.push('A questão se refere a um texto que não aparece no enunciado.');
   }
@@ -229,5 +307,10 @@ export function validarQuestoesDaMateria(materia, questoes) {
 /** Nome do validador usado na matéria (aparece na conferência do gabarito). */
 export const nomeDoValidador = (materia) => ({
   ciencias: 'unidades e segurança',
+  historia: 'datas, séculos e fontes',
+  geografia: 'datas e dados com fonte',
+  lingua_inglesa: 'texto em inglês e estrutura',
+  arte: 'datas e estrutura',
+  educacao_fisica: 'estrutura das questões',
   lingua_portuguesa: 'texto-base e estrutura',
 }[materia] || 'estrutura das questões');

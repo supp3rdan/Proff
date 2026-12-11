@@ -20,6 +20,7 @@ import { validarArtigoSecao, validarVisualizacoes, validarJogos } from './intera
 import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
 import {
   compararGrandezas, validarQuestoesDaMateria, nomeDoValidador, garantirSegurancaNosSlides, garantirSegurancaNoPlano,
+  marcarDatasNosSlides, avisosDoPlano,
 } from './validadores.js?v=__VERSAO__';
 import {
   IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
@@ -109,7 +110,10 @@ export async function gerarPlano(llm, entrada, visao, extras = {}) {
   const { dados, provedor } = await llm.gerarJSON({ ...promptPlano(entrada, visao, { ...extras, bncc: candidatas }), tarefa: 'plano', perfil: 'texto' });
   if (!Array.isArray(dados.etapas) || !dados.etapas.length) throw new Error('Plano gerado sem etapas.');
   dados.habilidades_bncc = conferirBncc([...(entrada.habilidades || []).map((codigo) => ({ codigo })), ...(dados.habilidades_bncc || [])], lista);
-  return { plano: materiaDe(entrada) === 'ciencias' ? garantirSegurancaNoPlano(dados) : dados, provedor };
+  const plano = materiaDe(entrada) === 'ciencias' ? garantirSegurancaNoPlano(dados) : dados;
+  const avisos = avisosDoPlano(materiaDe(entrada), plano, visao);
+  if (avisos.length) plano.avisos = avisos; // aparecem no topo do plano: o professor confere antes de usar
+  return { plano, provedor };
 }
 
 /** Mantém só códigos que existem na lista oficial, com o texto oficial da habilidade. */
@@ -155,6 +159,7 @@ export async function formatarSlides(llm, entrada, secao, material) {
   let slides = normalizarSlidesDaSecao(secao, dados.slides);
   if (slides.length === 0) throw new Error('Nenhum slide gerado para esta parte.');
   if (materiaDe(entrada) === 'ciencias') slides = garantirSegurancaNosSlides(slides);
+  if (['historia', 'geografia', 'arte'].includes(materiaDe(entrada))) slides = marcarDatasNosSlides(slides);
   return { slides, provedor };
 }
 

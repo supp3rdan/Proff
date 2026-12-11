@@ -234,6 +234,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         botao('Imprimir / PDF', () => imprimir('plano')),
         ativa('plano') ? null : botao('Gerar outro plano', () => gerar('plano', true)),
       ),
+      ...(p.avisos || []).map((a) => el('p', { classe: 'aviso aviso-atencao', texto: `Atenção: ${a}` })),
       conferir ? el('p', { classe: 'aviso aviso-atencao', texto: 'Há trechos marcados com [CONFERIR]: a IA não teve certeza da informação. Confira antes de usar.' }) : null,
       el('div', { classe: 'documento', 'data-imprimir': 'plano' }, [
         ...cabecalhoDoc(p.titulo),
