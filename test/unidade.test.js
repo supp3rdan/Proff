@@ -21,10 +21,93 @@ test('extrairJSON aceita bloco ```json', () => {
 });
 
 test('validarEntrada', () => {
-  assert.deepEqual(validarEntrada({ serie: 2, assunto: ' Matrizes ' }), { serie: '2', assunto: 'Matrizes', observacoes: '', nivel: 'regular' });
+  // sem etapa e matéria (clientes antigos): etapa da série e Matemática
+  assert.deepEqual(validarEntrada({ serie: 2, assunto: ' Matrizes ' }),
+    { etapa: 'medio', serie: '2', materia: 'matematica', habilidades: [], assunto: 'Matrizes', observacoes: '', nivel: 'regular' });
+  assert.deepEqual(validarEntrada({ etapa: 'fundamental', serie: '7', materia: 'historia', habilidades: ['ef07hi02', 'EF07HI02'], assunto: 'Grandes navegações' }),
+    { etapa: 'fundamental', serie: '7', materia: 'historia', habilidades: ['EF07HI02'], assunto: 'Grandes navegações', observacoes: '', nivel: 'regular' });
   assert.throws(() => validarEntrada({ serie: '1', assunto: 'x', nivel: 'hacker' }), ErroEntrada);
   assert.throws(() => validarEntrada({ serie: '4', assunto: 'x' }), ErroEntrada);
   assert.throws(() => validarEntrada({ serie: '1', assunto: '' }), ErroEntrada);
+  assert.throws(() => validarEntrada({ etapa: 'medio', serie: '7', assunto: 'x' }), /6º ao 9º|1ª, 2ª ou 3ª/);
+  assert.throws(() => validarEntrada({ serie: '7', materia: 'fisica', assunto: 'x' }), /Física não faz parte/);
+  assert.throws(() => validarEntrada({ serie: '7', materia: 'historia', assunto: 'x', habilidades: ['EF08HI01'] }), /fora da BNCC/);
+  assert.throws(() => validarEntrada({ serie: '7', materia: 'historia', assunto: 'x', habilidades: ['EF07HI01', 'EF07HI02', 'EF07HI03', 'EF07HI04'] }), /no máximo 3/);
+});
+
+test('catálogo: etapas, séries e matérias', async () => {
+  const c = await import('../public/core/catalogo.js');
+  assert.deepEqual(c.TODAS_AS_SERIES, [6, 7, 8, 9, 1, 2, 3]);
+  assert.equal(c.etapaDaSerie('8'), 'fundamental');
+  assert.equal(c.etapaDaSerie(3), 'medio');
+  assert.equal(c.etapaDaSerie(4), null);
+  assert.equal(c.rotuloSerie(7), '7º ano');
+  assert.equal(c.rotuloSerie(1, { longo: true }), '1ª série do Ensino Médio');
+  assert.deepEqual(c.materiasDaEtapa('fundamental').map((m) => m.id),
+    ['lingua_portuguesa', 'matematica', 'ciencias', 'historia', 'geografia', 'lingua_inglesa', 'arte', 'educacao_fisica']);
+  assert.equal(c.materiasDaEtapa('medio').length, 13);
+  assert.equal(c.nomeMateria('lingua_portuguesa', 'medio'), 'Língua Portuguesa e Literatura');
+  assert.equal(c.materiaNaEtapa('redacao', 'fundamental'), false);
+  assert.equal(c.parteDisponivel('matematica', 'slides'), true);
+  // até o validador de cada matéria ficar pronto, só o plano é liberado fora da Matemática
+  for (const m of c.MATERIAS.filter((x) => x.id !== 'matematica')) assert.deepEqual(m.partes, ['plano'], m.id);
+  // todas as matérias têm prompt-base e assuntos sugeridos em todas as séries da etapa
+  const { baseDaMateria, etapasDoPlano } = await import('../public/core/prompt-base.js');
+  const { assuntosSugeridos } = await import('../public/core/assuntos.js');
+  for (const m of c.MATERIAS) {
+    assert.ok(Array.isArray(baseDaMateria(m.id)?.regras) && baseDaMateria(m.id).visao, `prompt-base de ${m.id}`);
+    if (m.id !== 'matematica') assert.ok(baseDaMateria(m.id).regras.length && baseDaMateria(m.id).roteiro.length, `regras próprias de ${m.id}`);
+    assert.ok(etapasDoPlano(m.id).length >= 4, `roteiro de ${m.id}`);
+    for (const e of m.etapas) for (const s of c.etapaPorId(e).series) assert.ok(assuntosSugeridos(m.id, s).length >= 3, `assuntos de ${m.id} ${s}`);
+  }
+});
+
+test('BNCC oficial: códigos, séries e matérias', async () => {
+  const { BNCC, infoDoCodigo, habilidadesDe, habilidadePorCodigo, relevantes, CODIGO_BNCC } = await import('../public/core/bncc.js');
+  assert.equal(BNCC.length, 883);
+  assert.ok(BNCC.every((h) => CODIGO_BNCC.test(h.codigo) && h.texto.length > 20), 'código e texto oficial');
+  assert.equal(new Set(BNCC.map((h) => h.codigo)).size, BNCC.length, 'sem códigos repetidos');
+  assert.deepEqual(infoDoCodigo('EF67LP01'), { etapa: 'fundamental', anos: [6, 7], componente: 'LP', competencia: null });
+  assert.deepEqual(infoDoCodigo('EF69AR01').anos, [6, 7, 8, 9]);
+  assert.deepEqual(infoDoCodigo('EM13CHS101'), { etapa: 'medio', anos: [1, 2, 3], componente: 'CHS', competencia: 1 });
+  assert.equal(infoDoCodigo('EM13LP01').competencia, null);
+  assert.equal(infoDoCodigo('XX'), null);
+  // sequências sem buracos (EF07HI01…17, EM13MAT101…106 etc.)
+  const porPrefixo = new Map();
+  for (const h of BNCC) {
+    const prefixo = h.codigo.replace(/\d+$/, (n) => (n.length === 3 ? n[0] : ''));
+    porPrefixo.set(prefixo, [...(porPrefixo.get(prefixo) || []), h]);
+  }
+  for (const [prefixo, lista] of porPrefixo) {
+    const numeros = lista.map((h) => Number(h.codigo.slice(prefixo.length)) % 100).sort((a, b) => a - b);
+    assert.deepEqual(numeros, numeros.map((_, i) => i + 1), `sequência ${prefixo}`);
+  }
+  assert.deepEqual(habilidadesDe({ materia: 'historia', serie: 7 }).map((h) => h.codigo).slice(0, 2), ['EF07HI01', 'EF07HI02']);
+  assert.equal(habilidadesDe({ materia: 'historia', serie: 7 }).length, 17);
+  assert.ok(habilidadesDe({ materia: 'lingua_portuguesa', serie: 7 }).some((h) => h.codigo === 'EF69LP01'), 'LP do 7º inclui EF69LP');
+  assert.equal(habilidadesDe({ materia: 'matematica', serie: 1 }).length, 43);
+  assert.ok(habilidadesDe({ materia: 'fisica', serie: 2 }).every((h) => h.componente === 'CNT'));
+  assert.deepEqual(habilidadesDe({ materia: 'fisica', serie: 7 }), [], 'Física não existe no Fundamental');
+  assert.equal(habilidadePorCodigo('ef07hi06').texto, 'Comparar as navegações no Atlântico e no Pacífico entre os séculos XIV e XVI.');
+  const lista = habilidadesDe({ materia: 'historia', serie: 7 });
+  assert.ok(relevantes(lista, 'Grandes navegações', 5).some((h) => h.codigo === 'EF07HI06'));
+  assert.equal(relevantes(lista, 'xyz', 5).length, 5);
+});
+
+test('prompts: cada matéria tem as suas regras; Matemática continua igual', async () => {
+  const { promptPlano, promptVisaoGeral } = await import('../public/core/prompts.js');
+  const hist = promptPlano({ serie: '7', materia: 'historia', assunto: 'Grandes navegações', habilidades: ['EF07HI06'], nivel: 'regular' }, {}, {});
+  assert.match(hist.usuario, /7º ano do Ensino Fundamental/);
+  assert.match(hist.usuario, /\[materia:historia\]/);
+  assert.match(hist.usuario, /Comparar as navegações no Atlântico/);
+  assert.match(hist.usuario, /"Análise de fontes históricas"/);
+  assert.match(hist.sistema, /nunca invente|Nunca invente/i);
+  assert.doesNotMatch(hist.sistema, /Fórmulas em LaTeX/);
+  assert.match(hist.sistema, /Não use LaTeX/);
+  const mat = promptVisaoGeral({ serie: '1', assunto: 'Função afim', nivel: 'regular' });
+  assert.match(mat.sistema, /Fórmulas em LaTeX/);
+  assert.match(mat.usuario, /\[materia:matematica\]/);
+  assert.match(mat.usuario, /formulas/);
 });
 
 test('latexParaTexto deixa fórmulas legíveis no PowerPoint', () => {
@@ -246,13 +329,21 @@ test('validação de visualizações e jogos descarta o que não serve', async (
   assert.deepEqual(j.desafios.map((d) => d.resposta), [12.5]);
 });
 
-test('lista da BNCC no código é a mesma do SQL', async () => {
+test('BNCC e matérias do código são as mesmas do SQL', async () => {
   const { readFileSync } = await import('node:fs');
-  const { BNCC_PADRAO } = await import('../lib/bncc.js');
-  const sql = readFileSync(new URL('../supabase/migrations/20261124000000_proff.sql', import.meta.url), 'utf8');
-  const doSql = [...sql.matchAll(/\('(EM13MAT\d{3})', (\d), '([^']*)'\)/g)].map((m) => ({ codigo: m[1], competencia: Number(m[2]), resumo: m[3] }));
-  assert.equal(doSql.length, 43);
-  assert.deepEqual(BNCC_PADRAO, doSql);
+  const { BNCC } = await import('../public/core/bncc.js');
+  const { MATERIAS, nomeMateria } = await import('../public/core/catalogo.js');
+  const ler = (nome) => readFileSync(new URL(`../supabase/migrations/${nome}`, import.meta.url), 'utf8');
+  // habilidades: gere de novo com `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql`
+  const texto = (s) => (s === 'null' ? null : s.slice(1, -1).replace(/''/g, "'"));
+  const doSql = [...ler('20261211000001_bncc_completa.sql').matchAll(/^  \('(E[A-Z0-9]+)', '(\w+)', '(\w+)', '\{([\d,]+)\}', (\d|null), ('(?:[^']|'')*'), ('(?:[^']|'')*'|null)\)/gm)]
+    .map((m) => ({ codigo: m[1], etapa: m[2], componente: m[3], anos: m[4].split(',').map(Number), competencia: m[5] === 'null' ? null : Number(m[5]), texto: texto(m[6]), resumo: texto(m[7]) }));
+  assert.equal(doSql.length, BNCC.length);
+  assert.deepEqual(doSql, BNCC.map(({ codigo, etapa, componente, anos, competencia, texto: t, resumo }) => ({ codigo, etapa, componente, anos, competencia, texto: t, resumo })));
+  // matérias
+  const seed = [...ler('20261211000000_materias.sql').matchAll(/^  \('([a-z_]+)', '([^']+)', array\[([^\]]+)\], \d+\)/gm)]
+    .map((m) => ({ id: m[1], nome: m[2], etapas: m[3].replace(/'/g, '').split(',') }));
+  assert.deepEqual(seed, MATERIAS.map((m) => ({ id: m.id, nome: nomeMateria(m.id), etapas: m.etapas })));
 });
 
 test('BNCC: só códigos da lista oficial ficam no plano', async () => {
@@ -299,18 +390,23 @@ test('documento .docx do planejamento: tabela do bimestre, sem LaTeX e com nome 
   const docx = createRequire(import.meta.url)('docx');
   const { montarDocumentoPlanejamento, nomeArquivoPlanejamento, textoSemLatex } = await import('../public/core/planejamento-docx.js');
   const { validarPlanejamento } = await import('../public/core/gerador.js');
-  const { BNCC_PADRAO } = await import('../lib/bncc.js');
+  const { habilidadesDe } = await import('../public/core/bncc.js');
+  const BNCC_PADRAO = habilidadesDe({ materia: 'matematica', serie: 1 });
   const planejamento = validarPlanejamento({
     ementa: 'Funções.', habilidades: [{ codigo: 'EM13MAT302' }, { codigo: 'XX' }], objetivos: ['Calcular $\\frac{1}{2}$ de um valor.'],
     conteudos: [{ tema: 'Função afim', topicos: ['Gráfico'] }], competencias_gerais: [2, 2, 11, 1], avaliacao: ['Prova'],
   }, BNCC_PADRAO);
   assert.deepEqual(planejamento.competencias_gerais, [1, 2]);
   assert.deepEqual(planejamento.competencias_especificas, [3]);
+  assert.equal(planejamento.area_competencias, 'MAT');
+  assert.match(planejamento.competencias_especificas_texto[3], /^Utilizar estratégias, conceitos/);
+  assert.match(planejamento.habilidades[0].descricao, /^Construir modelos empregando as funções polinomiais/, 'texto oficial da habilidade');
   assert.throws(() => validarPlanejamento({ objetivos: [], conteudos: [] }, BNCC_PADRAO));
   assert.equal(textoSemLatex('Calcule $\\frac{1}{2} \\cdot x$'), 'Calcule (1)/(2) · x');
   const s = { serie: 1, bimestre: 2, quantidade: 2, titulo: 'Funções: afim/quadrática', conteudos: 'Funções', itens: [{ ordem: 1, assunto: 'Afim', objetivo: 'o', observacoes: '' }],
     detalhes: { planejamento, cabecalho: { professor: 'Ana', escola: 'Escola X' } } };
-  assert.equal(nomeArquivoPlanejamento(s), 'Planejamento 2º bimestre 1º ano - Funcoes afimquadratica.docx');
+  assert.equal(nomeArquivoPlanejamento(s), 'Planejamento 2º bimestre 1ª serie - Funcoes afimquadratica.docx');
+  assert.equal(nomeArquivoPlanejamento({ serie: 7, materia: 'historia' }), 'Planejamento 7º ano - Historia.docx');
   const { removerPastasDoZip } = await import('../public/core/planejamento-docx.js');
   const bruto = new Uint8Array(await docx.Packer.toBuffer(montarDocumentoPlanejamento(docx, s)));
   const limpo = removerPastasDoZip(bruto);

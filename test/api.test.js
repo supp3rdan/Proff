@@ -187,10 +187,102 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
 
   // entradas inválidas
   assert.equal((await chamar('GET', 'aulas/nao-e-uuid', { token: ana })).status, 400);
-  assert.equal((await chamar('POST', 'aulas', { token: ana, corpo: { serie: '9', assunto: 'x' } })).status, 400);
+  assert.equal((await chamar('POST', 'aulas', { token: ana, corpo: { serie: '5', assunto: 'x' } })).status, 400);
+  assert.equal((await chamar('POST', 'aulas', { token: ana, corpo: { serie: '1', assunto: 'x'.repeat(151) } })).status, 400);
+  assert.equal((await chamar('POST', 'aulas', { token: ana, corpo: { serie: '1', assunto: 'x', turma_id: 'nao-e-uuid' } })).status, 400);
+  assert.equal((await chamar('POST', 'turmas', { token: ana, corpo: { nome: '5º A', serie: 5 } })).status, 400);
   assert.equal((await chamar('GET', 'rota/inexistente', { token: ana })).status, 404);
 
   // excluir
   assert.equal((await chamar('DELETE', `aulas/${aulaId}`, { token: ana })).status, 200);
   assert.equal((await chamar('GET', `aulas/${aulaId}`, { token: ana })).status, 404);
+});
+
+test('História do 7º ano: catálogo, BNCC oficial e plano no demo', async () => {
+  const caio = await login('caio@escola.br');
+  const dani = await login('dani@escola.br');
+
+  // habilidades oficiais da matéria na série (rota pública)
+  const bncc = (await chamar('GET', 'bncc?materia=historia&serie=7')).dados;
+  assert.equal(bncc.habilidades.length, 17);
+  assert.ok(bncc.habilidades.every((h) => /^EF07HI\d{2}$/.test(h.codigo) && h.texto));
+  assert.match(bncc.fonte.url, /basenacionalcomum\.mec\.gov\.br/);
+  assert.equal((await chamar('GET', 'bncc?materia=fisica&serie=7')).dados.habilidades.length, 0);
+  assert.equal((await chamar('GET', 'bncc?materia=inventada&serie=7')).status, 400);
+  assert.equal((await chamar('GET', 'bncc?serie=1')).dados.habilidades.length, 43, 'sem matéria: Matemática');
+
+  // turma do Fundamental 2
+  const turma = (await chamar('POST', 'turmas', { token: caio, corpo: { nome: '7º B', etapa: 'fundamental', serie: 7, materias: ['historia'] } })).dados.turma;
+  assert.equal(turma.etapa, 'fundamental');
+  assert.deepEqual(turma.materias, ['historia']);
+  assert.equal((await chamar('POST', 'turmas', { token: caio, corpo: { nome: 'X', serie: 7, materias: ['fisica'] } })).status, 400);
+
+  // regras do catálogo
+  const invalida = (corpo) => chamar('POST', 'aulas', { token: caio, corpo: { assunto: 'x', ...corpo } });
+  assert.equal((await invalida({ etapa: 'medio', serie: '7', materia: 'historia' })).status, 400);
+  assert.equal((await invalida({ serie: '7', materia: 'fisica' })).status, 400);
+  assert.equal((await invalida({ serie: '7', materia: 'historia', habilidades: ['EM13CHS101'] })).status, 400);
+  assert.equal((await invalida({ serie: '7', materia: 'historia', habilidades: ['EF07HI01', 'EF07HI02', 'EF07HI03', 'EF07HI04'] })).status, 400);
+
+  // aula de História: plano pronto, BNCC só da lista oficial do 7º ano, escolhida pelo professor primeiro
+  const criada = (await chamar('POST', 'aulas', { token: caio, corpo: {
+    etapa: 'fundamental', serie: '7', materia: 'historia', habilidades: ['EF07HI06'], assunto: 'Grandes navegações', turma_id: turma.id, bimestre: 2,
+  } })).dados;
+  assert.equal(criada.aula.materia, 'historia');
+  assert.equal(criada.aula.etapa, 'fundamental');
+  assert.equal((await esperarTarefa(caio, criada.tarefa.id)).status, 'pronta');
+  const aula = (await chamar('GET', `aulas/${criada.aula.id}`, { token: caio })).dados.aula;
+  const plano = aula.estado.plano;
+  assert.equal(plano.titulo, 'Grandes navegações: rotas, encontros e conflitos');
+  assert.deepEqual(plano.habilidades_bncc.map((h) => h.codigo), ['EF07HI06', 'EF07HI02']);
+  assert.equal(plano.habilidades_bncc[0].descricao, 'Comparar as navegações no Atlântico e no Pacífico entre os séculos XIV e XVI.');
+  assert.deepEqual(plano.etapas.map((e) => e.nome), ['Problematização', 'Contextualização', 'Análise de fontes históricas', 'Atividade e debate', 'Fechamento']);
+  assert.ok(aula.estado.visao.fontes.length > 0);
+
+  // slides, prova e interativa: em preparação para História (passos seguintes)
+  for (const tipo of ['slides', 'prova', 'interativa']) {
+    const r = await chamar('POST', `aulas/${aula.id}/gerar`, { token: caio, corpo: { tipo } });
+    assert.equal(r.status, 409, tipo);
+    assert.match(r.dados.erro, /em preparação para História/);
+  }
+  // gerar o plano de novo continua permitido
+  const denovo = (await chamar('POST', `aulas/${aula.id}/gerar`, { token: caio, corpo: { tipo: 'plano' } })).dados;
+  assert.equal((await esperarTarefa(caio, denovo.tarefa.id)).status, 'pronta');
+
+  // outra matéria (genérico): códigos só da lista oficial da série, código inventado descartado
+  const lp = (await chamar('POST', 'aulas', { token: caio, corpo: { etapa: 'fundamental', serie: '8', materia: 'lingua_portuguesa', assunto: 'Notícia e reportagem' } })).dados;
+  assert.equal((await esperarTarefa(caio, lp.tarefa.id)).status, 'pronta');
+  const planoLp = (await chamar('GET', `aulas/${lp.aula.id}`, { token: caio })).dados.aula.estado.plano;
+  assert.ok(planoLp.habilidades_bncc.length > 0);
+  assert.ok(planoLp.habilidades_bncc.every((h) => /^EF(08|89|69)LP\d{2}$/.test(h.codigo)), JSON.stringify(planoLp.habilidades_bncc));
+  assert.deepEqual(planoLp.etapas.map((e) => e.nome), ['Leitura do texto-base', 'Compreensão e interpretação', 'Análise linguística', 'Produção', 'Fechamento']);
+
+  // filtros por matéria
+  assert.deepEqual((await chamar('GET', 'aulas?materia=historia', { token: caio })).dados.aulas.map((a) => a.id), [aula.id]);
+  assert.equal((await chamar('GET', 'aulas?materia=matematica', { token: caio })).dados.aulas.length, 0);
+
+  // duplicar e usar da comunidade mantêm a matéria
+  const copia = (await chamar('POST', `aulas/${aula.id}/duplicar`, { token: caio, corpo: {} })).dados.aula;
+  assert.equal(copia.materia, 'historia');
+  assert.deepEqual(copia.habilidades, ['EF07HI06']);
+  await chamar('POST', `aulas/${aula.id}/publicar`, { token: caio, corpo: { comunidade: true } });
+  assert.equal((await chamar('GET', 'comunidade?materia=historia', { token: dani })).dados.aulas.length, 1);
+  assert.equal((await chamar('GET', 'comunidade?materia=geografia', { token: dani })).dados.aulas.length, 0);
+  const usada = (await chamar('POST', `comunidade/${aula.id}/usar`, { token: dani })).dados.aula;
+  assert.equal(usada.materia, 'historia');
+  assert.equal(usada.etapa, 'fundamental');
+
+  // outro professor não vê nem altera
+  assert.equal((await chamar('GET', `aulas/${aula.id}`, { token: dani })).status, 404);
+  assert.equal((await chamar('POST', `aulas/${aula.id}/gerar`, { token: dani, corpo: { tipo: 'plano' } })).status, 404);
+
+  // bimestre de História: planejamento com habilidades oficiais do 7º ano
+  const seq = (await chamar('POST', 'sequencias', { token: caio, corpo: { turma_id: turma.id, materia: 'historia', bimestre: 2, conteudos: 'Grandes navegações; Renascimento; Reformas religiosas', quantidade: 6 } })).dados;
+  assert.equal(seq.sequencia.serie, 7);
+  assert.equal(seq.sequencia.materia, 'historia');
+  assert.equal((await esperarTarefa(caio, seq.tarefa.id)).status, 'pronta');
+  const s = (await chamar('GET', `sequencias/${seq.sequencia.id}`, { token: caio })).dados.sequencia;
+  assert.ok(s.detalhes.planejamento.habilidades.length > 0);
+  assert.ok(s.detalhes.planejamento.habilidades.every((h) => /^EF07HI\d{2}$/.test(h.codigo)));
+  assert.deepEqual(s.detalhes.planejamento.competencias_especificas, [], 'no Fundamental as habilidades não são numeradas por competência');
 });
