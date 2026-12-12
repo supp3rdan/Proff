@@ -9,7 +9,7 @@ Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interat
 | Runtime | Node ≥20 (CI: 22), ESM (`"type": "module"`), JS puro — sem framework, sem bundler, sem TypeScript |
 | Python | 3.12 (CI), só `api/sympy_comparar.py`; dep única `sympy==1.14.0` |
 | Deps npm | `@supabase/supabase-js` ^2, `@vercel/functions` ^2, `zod` ^4 (só servidor, `lib/validacao.js`); dev: `docx` **9.8.1** e `pptxgenjs` **3.12.0** (só testes; mesmas versões da CDN) |
-| Front (CDN) | supabase-js@2 ESM, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1 (sob demanda), MathJax, Reveal.js, qrcode |
+| Front (CDN) | supabase-js@2 ESM, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1 (sob demanda), MathJax, qrcode (apresentação própria, sem Reveal.js) |
 | Pacotes | npm (`package-lock.json`) + pip (`requirements.txt`) |
 | IA | Groq (Llama 3.3 texto / gpt-oss matemática), Gemini, OpenRouter — APIs grátis, chaves só no servidor |
 
@@ -62,12 +62,17 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | App: login/sessão/fila | `public/js/sessao.js`; HTTP `public/js/api.js`; DOM `public/js/ui.js` |
 | Telas | `public/js/views/aula.js`, `public/js/views/listas.js`; rotas em `public/app.js` |
 | Slides HTML / PowerPoint | `public/slides-render.js`, `public/slides.html`, `public/pptx.js`, `public/pptx-matematica.js` |
+| Modo Apresentar (palco 1280×720 escalado, setas/deslize, contador, anotações `S`, tela cheia `F`, Sair; `#n` na URL) | `public/slides.html` + regras puras `public/core/apresentacao.js` |
+| Revisão de fatos dos slides fora de Matemática: etapa opcional `revisao-factual` (2º modelo, `promptRevisaoFactual`, `revisarSlides`) + `anacronismosPossiveis` por código → `slide.revisao` (caixa "⚠ Revisar"; some ao editar o slide) | `public/core/{prompts,gerador,validadores}.js`, `lib/tarefas.js` |
+| Listas leves: `CAMPOS_RESUMO_ESTADO` (caminhos JSON do PostgREST, sem baixar `estado`), `resumoAula`, `contarAulasPorTurma` (GET turmas) | `lib/db.js` |
+| Textos e plural (`contagem`, `plural`), selo de uso discreto (`seloDeUso`: só ≤15% restante); provedores/cota/versão só em `chaves.html` ("Situação agora") | `public/core/texto.js`, `public/app.js`, `public/chaves.html` |
 | Página de apresentação (estática) | `public/conheca/` |
 | Página de chaves/config | `public/chaves.html` |
 | Servidor local que imita a Vercel | `server.js` |
 | Rotas, funções, redirects, headers | `vercel.json` |
 | Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
 | Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py`; e2e `test/e2e/proff.e2e.mjs` (sobe `server.js` demo em porta livre, bloqueia CDNs, pula se não houver Playwright) |
+| Celular (≤640 px): abas da aula viram `<select>` "Parte da aula" (`.abas-celular`), menu recolhido em "☰ <tela>" (`.botao-menu`), "Excluir aula" só na `.zona-perigo` com confirmação; botões de ícone com `rotular()` (ui.js); progresso da tarefa `progressoDaTarefa` (assincrono.js) | `public/js/views/aula.js`, `public/app.js`, `public/style.css` |
 | Assunto x BNCC da série (aviso não bloqueante na nova aula): `relacaoDoAssunto` (radical de 4 letras), `avisarAssuntoForaDaSerie` (só Fundamental 2, fora do Inglês) | `public/core/bncc.js`; rota `GET bncc?assunto=` |
 
 Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público; `&assunto=` → só `relacao {pontos, codigos, avisar, outrasSeries}`). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`. `POST aulas/:id/duplicar` `{nivel, serie, turma_id}` (outra série/nível → novo plano; habilidades fora da série saem). `POST aulas/:id/correcao` `{texto}` (Zod; "Nome (B): A C B" por linha; `""` apaga) → `estado.correcao`; nova prova/versão B/edição da prova zera a correção. `GET turmas/:id/painel` +`habilidades`. `GET uso` → `{usadas, limite, restantes, dia}` (dia de Manaus, `db.diaDeHoje`).
@@ -142,6 +147,12 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | Instrução do ENEM duplicada no enunciado da Redação | faltando uma parte, `prepararRedacao` colava o bloco inteiro | `instrucaoQueFalta` acrescenta só as partes que faltam (idempotente) |
 | Aviso "assunto fora da BNCC" daria alarme falso em 24% dos assuntos do Médio | BNCC do EM é por área e genérica; radical de 5 letras não casa "função/funções" | aviso só no Fundamental 2 (fora do Inglês), radical de 4 letras; teste mede alarme falso < 3% nos assuntos sugeridos |
 | Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
+| Apresentar: título branco sobre branco, 17 slides empilhados, sem botões | dependia do Reveal.js da CDN (sem ele, nem fundo nem navegação) | apresentação própria (`apresentacao.js`), sem CDN; fundo da capa/seção no CSS do `.palco` |
+| "Cannot add postgres_changes callbacks … after subscribe()" e 1ª carga presa em "Gerando…" | `supabase.channel()` devolve o canal já inscrito de mesmo nome | nome único por inscrição (`tarefa-<id>-<n>`), `try/catch`; polling segue |
+| Listas levavam ~30 s | `select('*')` baixava o `estado` inteiro (slides, prova, interativa) de cada aula | `CAMPOS_RESUMO_ESTADO`; fallback para `estado` se o PostgREST recusar |
+| Aviso de data falso para o ano de publicação de uma fonte ("Atlas…, 2020") | `problemasDeDatas` lia citações e referências | `semCitacoes` + referências fora de `avisosDoPlano` |
+| Slides com anacronismo/erro factual ("mercado de ações" no feudalismo; população cresce no séc. XIV) | sem revisão de fatos | regra no prompt de História + etapa `revisao-factual` + `anacronismosPossiveis`; só marca para revisar, nunca corrige sozinho |
+| "1 criadas" | plural fixo | `contagem()` de `texto.js` |
 
 **Armadilhas**
 - `R$` conflita com delimitador `$`: proteger antes de renderizar (`MARCADOR`) e regex `(?<!R)\$`.

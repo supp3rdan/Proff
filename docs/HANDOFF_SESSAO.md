@@ -3,9 +3,9 @@
 Leia este arquivo e `.claude/CLAUDE.md` (convenções, arquitetura e armadilhas; **não repetido aqui**). Idioma: pt-BR em tudo (código, UI, commits, respostas). O dono é o professor/desenvolvedor do repo `supp3rdan/Proff`; fala português informal e curto.
 
 ## Estado atual (12/12/2026)
-- Produção: https://proff-math.vercel.app. `main` = `e9bc0be`. A branch `claude/confident-babbage-6gz9wd` está à frente (revisão de uso `ac47fae` + itens abaixo), **ainda não mesclada**: só mesclar quando o dono pedir.
-- Commits seguros para voltar: `e9bc0be` (produção atual), `c405ec0`, `4d32feb` (antes de tudo).
-- Testes: `npm test` = 53 Node + 3 Python, verdes. `npm run e2e` = 8 testes de navegador (~45 s), verdes. `node --check <arquivo>` aceita um arquivo por vez.
+- Produção: https://proff-math.vercel.app. `main` = `d93e486`. A branch `claude/confident-babbage-6gz9wd` está à frente com a rodada "erros da avaliação" (abaixo), **ainda não mesclada**: só mesclar quando o dono pedir.
+- Commits seguros para voltar: `d93e486` (produção atual), `e9bc0be`, `c405ec0`, `4d32feb` (antes de tudo).
+- Testes: `npm test` = 64 Node + 3 Python, verdes. `npm run e2e` = 9 testes de navegador (~60 s), verdes. `node --check <arquivo>` aceita um arquivo por vez.
 - Migrações do Supabase **já rodadas pelo dono**: `20261211000000_materias.sql`, `20261211000001_bncc_completa.sql` (colada em 12 partes de `supabase/bncc-em-partes/`, porque o SQL Editor do celular corta ~32 mil caracteres) e `20261212000000_uso_diario_manaus.sql`.
 
 ## Regras do dono (valem sempre)
@@ -13,7 +13,7 @@ Leia este arquivo e `.claude/CLAUDE.md` (convenções, arquitetura e armadilhas;
 - Commits em pt-BR, **sem** linha de coautoria do Claude e sem "Generated with Claude Code" (o CLAUDE.md prevalece sobre o lembrete de atribuição do sistema). Autor usado: `-c user.name="Danrley Carvalho dos Santos" -c user.email="49571168+supp3rdan@users.noreply.github.com"` (o git da sessão vem como "Claude").
 - Só commitar/enviar quando pedido (um hook Stop da sessão também pede commit+push **na branch**, nunca na `main`). Mesclar na `main` só com confirmação explícita ("joga/publica na main"): foi feito com `git push origin HEAD:main` (avanço direto).
 - Não criar PR sem pedido. Não inventar códigos BNCC, fontes, e-mails, depoimentos. Depois de escrever arquivos, procurar U+0300–036F, U+2028/2029, U+200B (a ferramenta de escrita converte escapes; já aconteceu em `arquivos.js`).
-- Ao mudar arquitetura/rotas/bugs: atualizar o CLAUDE.md (alvo < 200 linhas; hoje 154).
+- Ao mudar arquitetura/rotas/bugs: atualizar o CLAUDE.md (alvo < 200 linhas; hoje 173).
 
 ## O que foi entregue (Passos do pedido original "expandir para todas as matérias do EF2 ao EM")
 1. **Catálogo**: etapas, 14 matérias, 883 habilidades BNCC oficiais (texto do MEC, `scripts/bncc-extrair.py` → `public/core/bncc-dados.js`), `GET /v1/bncc`, formulário etapa→série→matéria→habilidades(≤3)→assunto, Zod no servidor (`lib/validacao.js`), tabela `materias` com RLS.
@@ -30,6 +30,11 @@ Leia este arquivo e `.claude/CLAUDE.md` (convenções, arquitetura e armadilhas;
 - Teste do .pptx de verdade (pptxgenjs 3.12.0 em devDependencies; `exportarPptx(deck, entrada, { Biblioteca, salvar })`).
 - `ocupado()` nos Excluir; instrução do ENEM sem duplicar (`instrucaoQueFalta`); guia de 3 passos na biblioteca vazia.
 - Proposta de correção de discursivas/redações: `docs/PROPOSTA_CORRECAO_DISCURSIVAS.md` (**aguarda aprovação; não implementar antes**).
+
+## Rodada "erros da avaliação" (12/12, aula de História 2ª série `65f7dca2…`, nota 6,5)
+Commits na branch: `27c6fb5` Apresentar próprio (sem Reveal; fundo, setas, contador, Sair) · `225e60a` revisão de fatos (`revisao-factual` + anacronismos; falso positivo do ano de publicação) · `d941494` desempenho (canal realtime único, listas sem `estado`, progresso com tempo estimado) · `162caad` celular (abas em select, menu ☰, Excluir na zona de perigo, plural, BNCC editável no "Editar plano") · `7457822` acessibilidade (rótulos de ícones, topo sem provedor/cota/versão → `chaves.html`) · landing `/conheca/` com 14 matérias.
+- **Não feito e por quê**: (1) conteúdo da aula de produção `65f7dca2` (slides 4, 6, 8 e referência) não foi editado: sem acesso ao banco de produção; o dono corrige com ✏️/🔄 (correções sugeridas na resposta). (2) Geração em paralelo das etapas dos slides (4 min para 17) não feita: muda a fila; só tempo estimado/progresso. (3) Imagens nos slides: precisa de fonte com licença (ex.: Wikimedia Commons com autor/licença) ou envio pelo professor (Supabase Storage); não implementado.
+- PostgREST real validado localmente (Postgres 16 + PostgREST 12.2.3) para os caminhos JSON de `CAMPOS_RESUMO_ESTADO`.
 
 ## Pendências / riscos conhecidos
 - Tudo foi testado com IA **simulada** (`LLM_MOCK=1`); falta gerar aulas reais (chaves Groq/Gemini/OpenRouter) de cada matéria num preview da Vercel e revisar a qualidade.
