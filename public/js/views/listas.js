@@ -131,6 +131,28 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
   const habilidades = escolhaDeHabilidades(preenchido.habilidades || []);
   const assunto = el('input', { list: 'lista-assuntos', required: true, maxlength: 150, autocomplete: 'off', placeholder: 'Escolha da lista ou digite', value: preenchido.assunto || '' });
   const listaAssuntos = el('datalist', { id: 'lista-assuntos' });
+  // aviso não bloqueante: assunto sem relação com a BNCC da matéria na série (só no Fundamental 2; ver bncc.js)
+  const avisoAssunto = el('p', { classe: 'aviso aviso-atencao', role: 'status', hidden: 'hidden' });
+  const consultasDoAssunto = criarContadorDeRequisicoes();
+  let esperaAssunto;
+  async function conferirAssunto() {
+    const id = consultasDoAssunto.proxima();
+    const texto = assunto.value.trim();
+    if (texto.length < 4) { avisoAssunto.hidden = true; return; }
+    try {
+      const { relacao } = await get(`bncc?materia=${encodeURIComponent(materia.value)}&serie=${encodeURIComponent(serie.value)}&assunto=${encodeURIComponent(texto)}`);
+      if (!consultasDoAssunto.vigente(id)) return;
+      avisoAssunto.hidden = !relacao.avisar;
+      if (relacao.avisar) {
+        const onde = relacao.outrasSeries.length ? ` Ele aparece em: ${relacao.outrasSeries.map((s) => rotuloSerie(s)).join(', ')}.` : '';
+        avisoAssunto.textContent = `Este assunto não aparece na BNCC do ${rotuloSerie(serie.value)} de ${nomeMateria(materia.value, etapa.value)}: confira a série.${onde} Você pode gerar a aula mesmo assim.`;
+      }
+    } catch {
+      if (consultasDoAssunto.vigente(id)) avisoAssunto.hidden = true; // o aviso é só uma ajuda: erro não atrapalha
+    }
+  }
+  const agendarConferencia = () => { clearTimeout(esperaAssunto); esperaAssunto = setTimeout(conferirAssunto, 450); };
+  assunto.addEventListener('input', agendarConferencia);
   const emPreparo = el('p', { classe: 'aviso aviso-info campo-inteiro', role: 'status' });
 
   function preencherSeries(valor) {
@@ -150,6 +172,7 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
       ? `Em ${nomeMateria(materia.value, etapa.value)}, o Proff já gera o plano de aula completo. ${faltam.map((x) => ROTULO_PARTE[x]).join(', ')}: em preparação.`
       : '';
     habilidades.carregar(materia.value, serie.value);
+    agendarConferencia();
   }
   preencherSeries(serieInicial);
   preencherMaterias(preenchido.materia || MATERIA_PADRAO);
@@ -179,7 +202,7 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
     campo('Série', serie),
     campo('Matéria', materia),
     habilidades.elemento,
-    el('div', { classe: 'campo-largo' }, [campo('Assunto', assunto), listaAssuntos]),
+    el('div', { classe: 'campo-largo' }, [campo('Assunto', assunto), listaAssuntos, avisoAssunto]),
     campo('Nível da turma', nivel, 'Reforço, avançado ou inclusão adaptam a linguagem e as atividades.'),
     campo('Bimestre', bimestre),
     el('div', { classe: 'campo-inteiro' }, campo('Como você gostaria da aula? (opcional)', observacoes)),
@@ -234,12 +257,36 @@ export async function telaAulas(alvo) {
     try {
       const { aulas } = await get(`aulas?${q}`);
       if (!requisicoes.vigente(id)) return;
-      if (!aulas.length) return substituir(lista, vazio('Nenhuma aula encontrada. Crie a primeira em "Nova aula".'));
+      if (!aulas.length) return substituir(lista, q.toString() ? semResultado() : primeiroAcesso());
       substituir(lista, ...aulas.map((a) => cartaoAula(a)));
     } catch (erro) {
       if (requisicoes.vigente(id)) mostrarErro(lista, erro);
     }
   }
+  /** Biblioteca vazia sem filtros: guia de 3 passos para o primeiro acesso. */
+  function primeiroAcesso() {
+    const passo = (n, titulo, texto) => el('li', { classe: 'passo-guia' }, [el('span', { classe: 'passo-numero', 'aria-hidden': 'true', texto: String(n) }), el('div', {}, [el('strong', { texto: titulo }), el('p', { texto })])]);
+    return el('section', { classe: 'cartao guia-inicio', 'aria-labelledby': 'titulo-guia' }, [
+      el('h2', { id: 'titulo-guia', texto: 'Sua primeira aula em 3 passos' }),
+      el('ol', { classe: 'passos-guia' }, [
+        passo(1, 'Crie a aula', 'Escolha etapa, série e matéria, marque até 3 habilidades da BNCC (opcional) e escreva o assunto. O plano de aula sai em instantes.'),
+        passo(2, 'Gere o resto', 'Na aula, gere os slides, a avaliação com gabarito conferido e a aula interativa. Tudo é editável: revise antes de usar em sala.'),
+        passo(3, 'Use com a turma', 'Apresente os slides ou baixe o .pptx, imprima a prova e mande o link da aula interativa aos alunos (os resultados chegam para você).'),
+      ]),
+      el('div', { classe: 'acoes acoes-esquerda' }, [
+        el('a', { classe: 'botao botao-primario', href: '#/nova', texto: 'Criar minha primeira aula' }),
+        el('a', { classe: 'botao', href: '#/turmas', texto: 'Cadastrar uma turma (opcional)' }),
+      ]),
+    ]);
+  }
+  /** Biblioteca vazia por causa dos filtros: diz isso e oferece limpar. */
+  function semResultado() {
+    return el('div', {}, [
+      vazio('Nenhuma aula com esses filtros.'),
+      botao('Limpar filtros', () => { turma.value = ''; materia.value = ''; bimestre.value = ''; busca.value = ''; carregar(); }),
+    ]);
+  }
+
   let espera;
   busca.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(carregar, 300); });
   turma.addEventListener('change', carregar);
@@ -283,10 +330,10 @@ export async function telaTurmas(alvo) {
         t.materias?.length ? el('p', { classe: 'meta', texto: t.materias.map((m) => nomeMateria(m, t.etapa)).join(', ') }) : null,
         el('div', { classe: 'acoes acoes-esquerda' }, [
           el('a', { classe: 'botao botao-primario', href: `#/turma/${t.id}`, texto: 'Ver desempenho' }),
-          botao('Excluir', async () => {
+          botao('Excluir', ocupado('Excluindo…', async () => {
             if (!(await confirmar(`Excluir a turma "${t.nome}"? As aulas continuam na sua biblioteca, sem turma.`, 'Excluir'))) return;
             await del(`turmas/${t.id}`).then(carregar, (erro) => aviso(erro.message, 'erro'));
-          }, 'botao botao-perigo'),
+          }), 'botao botao-perigo'),
         ]),
       ])));
     } catch (erro) {
@@ -591,10 +638,10 @@ export async function telaSequencia(alvo, seqId, ctx) {
         el('a', { href: '#/bimestre', classe: 'voltar', texto: '← Planejamentos' }),
         el('div', { classe: 'titulo-tela' }, [
           el('h1', { texto: s.titulo || 'Planejando o bimestre…' }),
-          botao('Excluir', async () => {
+          botao('Excluir', ocupado('Excluindo…', async () => {
             if (!(await confirmar('Excluir esta sequência? As aulas já criadas continuam na sua biblioteca.', 'Excluir'))) return;
             await del(`sequencias/${s.id}`).then(() => ctx.navegar('#/bimestre'), (erro) => aviso(erro.message, 'erro'));
-          }, 'botao botao-perigo'),
+          }), 'botao botao-perigo'),
         ]),
         el('p', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''} · Conteúdos: ${s.conteudos}` }),
         s.detalhes?.origem_anual ? el('p', {}, el('a', { href: `#/sequencia/${s.detalhes.origem_anual}`, texto: 'Ver o planejamento anual de onde este bimestre saiu' })) : null,
@@ -657,10 +704,10 @@ export async function telaSequencia(alvo, seqId, ctx) {
       el('a', { href: '#/bimestre', classe: 'voltar', texto: '← Planejamentos' }),
       el('div', { classe: 'titulo-tela' }, [
         el('h1', { texto: s.titulo || 'Planejando o ano letivo…' }),
-        botao('Excluir', async () => {
+        botao('Excluir', ocupado('Excluindo…', async () => {
           if (!(await confirmar('Excluir este planejamento anual? Os bimestres já detalhados continuam salvos.', 'Excluir'))) return;
           await del(`sequencias/${s.id}`).then(() => ctx.navegar('#/bimestre'), (erro) => aviso(erro.message, 'erro'));
-        }, 'botao botao-perigo'),
+        }), 'botao botao-perigo'),
       ]),
       el('p', { classe: 'meta', texto: `${rotuloAula(s)} · ano letivo · Conteúdos: ${s.conteudos}` }),
       ativa ? el('p', { classe: 'vazio', texto: 'Distribuindo os conteúdos pelos 4 bimestres, com habilidades da BNCC…' }) : null,
@@ -737,10 +784,10 @@ export async function telaBanco(alvo) {
         el('p', { classe: 'resposta', texto: `Resposta: ${x.resposta}` }),
         el('div', { classe: 'acoes acoes-esquerda' }, [
           x.aula_id ? el('a', { classe: 'botao botao-pequeno', href: `#/aula/${x.aula_id}`, texto: 'Ver aula de origem' }) : null,
-          botao('Excluir', async () => {
+          botao('Excluir', ocupado('Excluindo…', async () => {
             if (!(await confirmar('Excluir esta questão do banco?', 'Excluir'))) return;
             await del(`questoes/${x.id}`).then(carregar, (erro) => aviso(erro.message, 'erro'));
-          }, 'botao botao-pequeno botao-perigo'),
+          }), 'botao botao-pequeno botao-perigo'),
         ]),
       ])));
       renderizarMatematica(lista);

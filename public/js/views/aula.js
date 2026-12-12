@@ -81,7 +81,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           campo('Bimestre', seletorBimestre()),
           el('div', { classe: 'acoes' }, [
             botao('Criar versão…', criarVersao),
-            botao('Excluir', excluir, 'botao botao-perigo'),
+            botao('Excluir', ocupado('Excluindo…', excluir), 'botao botao-perigo'),
           ]),
         ]),
       ]),

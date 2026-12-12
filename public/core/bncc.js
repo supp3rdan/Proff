@@ -131,5 +131,41 @@ export function relevantes(lista, texto, n = 20) {
     .map((x) => x.h);
 }
 
+// ---------------------------------------------------------------------------
+// Assunto x BNCC da série (aviso não bloqueante na nova aula)
+// ---------------------------------------------------------------------------
+// Radical de 4 letras (mais tolerante que o de `relevantes`): "função" (func) casa com "funções" (func).
+const VAZIAS_DO_ASSUNTO = new Set([...PALAVRAS_VAZIAS, 'estudo', 'introducao', 'nocao', 'nocoes', 'conceito', 'conceitos', 'parte', 'partes', 'tipos', 'revisao', 'pratica', 'atividade']);
+const radicaisCurtos = (texto) => new Set(String(texto || '')
+  .toLowerCase()
+  .normalize('NFD').replace(/\p{M}/gu, '')
+  .split(/[^a-z0-9]+/)
+  .filter((p) => p.length >= 4 && !VAZIAS_DO_ASSUNTO.has(p))
+  .map((p) => p.slice(0, 4)));
+
+/**
+ * Quanto o assunto combina com a BNCC da matéria na série: { pontos, codigos } (pontos = mais palavras em comum
+ * com uma habilidade; codigos = até 3 habilidades com mais pontos). Assunto sem palavra útil: pontos null.
+ */
+export function relacaoDoAssunto(lista, assunto) {
+  const alvo = radicaisCurtos(assunto);
+  if (!alvo.size) return { pontos: null, codigos: [] };
+  const pontuadas = lista.map((h) => {
+    let pontos = 0;
+    for (const r of radicaisCurtos(h.texto)) if (alvo.has(r)) pontos++;
+    return { codigo: h.codigo, pontos };
+  }).filter((x) => x.pontos > 0).sort((a, b) => b.pontos - a.pontos);
+  return { pontos: pontuadas[0]?.pontos || 0, codigos: pontuadas.slice(0, 3).map((x) => x.codigo) };
+}
+
+/**
+ * Avisar que o assunto não aparece na BNCC da série? Só no Fundamental 2, onde as habilidades são por série e citam o
+ * conteúdo. No Ensino Médio a BNCC é por área e genérica ("Barroco", "Hidrostática" não aparecem com essas palavras:
+ * 24% dos assuntos sugeridos dariam alarme falso) e em Língua Inglesa o assunto costuma vir em inglês.
+ */
+export function avisarAssuntoForaDaSerie({ etapa, materia, relacao }) {
+  return etapa === 'fundamental' && materia !== 'lingua_inglesa' && relacao?.pontos === 0;
+}
+
 /** Texto oficial da competência específica (só as áreas do Ensino Médio têm numeração nos códigos). */
 export const competenciaEspecifica = (componente, numero) => COMPETENCIAS_ESPECIFICAS_EM[componente]?.[numero] || null;

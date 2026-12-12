@@ -454,3 +454,19 @@ test('planejamento anual e bimestral convivem: ano em 4 bimestres, detalhar um b
   const lista = (await chamar('GET', 'sequencias', { token: ivo })).dados.sequencias;
   assert.deepEqual(lista.map((s) => s.detalhes?.abrangencia === 'anual').sort(), [false, true]);
 });
+
+test('GET bncc?assunto=: relação com a BNCC da série e onde mais o assunto aparece', async () => {
+  const { dados: fora } = await chamar('GET', `bncc?materia=historia&serie=6&assunto=${encodeURIComponent('Revolução Francesa')}`);
+  assert.equal(fora.relacao.avisar, true);
+  assert.equal(fora.relacao.pontos, 0);
+  assert.ok(fora.relacao.outrasSeries.every((s) => [7, 8, 9].includes(s)), 'outras séries do Fundamental');
+  assert.equal(fora.habilidades, undefined, 'com assunto, não manda a lista inteira');
+  const { dados: dentro } = await chamar('GET', `bncc?materia=historia&serie=7&assunto=${encodeURIComponent('Grandes navegações')}`);
+  assert.equal(dentro.relacao.avisar, false);
+  assert.ok(dentro.relacao.codigos.includes('EF07HI06'));
+  const { dados: medio } = await chamar('GET', `bncc?materia=fisica&serie=2&assunto=${encodeURIComponent('Hidrostática')}`);
+  assert.equal(medio.relacao.avisar, false, 'Ensino Médio: sem aviso');
+  assert.equal((await chamar('GET', `bncc?materia=historia&serie=7&assunto=${'x'.repeat(151)}`)).status, 400, 'Zod: assunto longo');
+  const semAssunto = (await chamar('GET', 'bncc?materia=historia&serie=7')).dados;
+  assert.equal(semAssunto.habilidades.length, 17, 'sem assunto: a lista como antes');
+});

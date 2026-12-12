@@ -15,7 +15,7 @@ import { lerRespostasEmLote, corrigirLote, resumoDaCorrecao, habilidadesDaTurma 
 import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao } from '../lib/validacao.js';
 import { validarQuestoesDaMateria } from '../public/core/validadores.js';
 import { IDS_MATERIAS, MATERIA_PADRAO, TODAS_AS_SERIES, parteDisponivel, nomeMateria, etapaDaSerie } from '../public/core/catalogo.js';
-import { habilidadesDe, textoCurto, FONTE_BNCC } from '../public/core/bncc.js';
+import { habilidadesDe, textoCurto, relacaoDoAssunto, avisarAssuntoForaDaSerie, FONTE_BNCC } from '../public/core/bncc.js';
 import { ErroLLM } from '../public/core/llm.js';
 import { dadosDaPagina } from '../public/core/interativa.js';
 import { criarVersoes } from '../public/core/versoes.js';
@@ -122,13 +122,25 @@ rota('POST', 'login-demo', async ({ corpo }) => {
 });
 
 // habilidades oficiais da BNCC de uma matéria numa série (?materia=historia&serie=7)
+// ?assunto=: só a relação do assunto com a BNCC (aviso na nova aula), sem a lista inteira
 rota('GET', 'bncc', async ({ query }) => {
-  const { materia, serie } = validarConsultaBncc(query);
+  const { materia, serie, assunto } = validarConsultaBncc(query);
+  const lista = habilidadesDe({ materia, serie });
+  if (assunto) {
+    const etapa = etapaDaSerie(serie);
+    const relacao = relacaoDoAssunto(lista, assunto);
+    const avisar = avisarAssuntoForaDaSerie({ etapa, materia, relacao });
+    // onde o assunto aparece: outras séries da mesma etapa (ajuda a corrigir a escolha)
+    const outrasSeries = avisar
+      ? TODAS_AS_SERIES.filter((s) => s !== serie && etapaDaSerie(s) === etapa && relacaoDoAssunto(habilidadesDe({ materia, serie: s }), assunto).pontos > 0)
+      : [];
+    return { materia, serie, assunto, relacao: { ...relacao, avisar, outrasSeries } };
+  }
   return {
     materia,
     serie,
     fonte: FONTE_BNCC,
-    habilidades: habilidadesDe({ materia, serie }).map((h) => ({ codigo: h.codigo, texto: h.texto, resumo: textoCurto(h), componente: h.componente, competencia: h.competencia })),
+    habilidades: lista.map((h) => ({ codigo: h.codigo, texto: h.texto, resumo: textoCurto(h), componente: h.componente, competencia: h.competencia })),
   };
 });
 

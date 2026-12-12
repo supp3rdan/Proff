@@ -353,9 +353,13 @@ async function slideResumo(pptx, s, ctx) {
 }
 
 // ---------- exportação ----------
-export async function exportarPptx(deck, entrada) {
-  if (!window.PptxGenJS) throw new Error('biblioteca pptxgenjs não carregou (verifique a internet).');
-  const pptx = new window.PptxGenJS();
+/**
+ * Gera e baixa o .pptx. `opcoes` existe para os testes (Node): `Biblioteca` = o PptxGenJS do npm e `salvar` = função que
+ * recebe (pptx, nomeDoArquivo) no lugar do download. No navegador, nada muda: usa window.PptxGenJS e baixa o arquivo.
+ */
+export async function exportarPptx(deck, entrada, { Biblioteca = globalThis.window?.PptxGenJS, salvar = (p, nome) => p.writeFile({ fileName: nome }) } = {}) {
+  if (!Biblioteca) throw new Error('biblioteca pptxgenjs não carregou (verifique a internet).');
+  const pptx = new Biblioteca();
   pptx.layout = 'LAYOUT_WIDE';
   pptx.title = deck.titulo;
   pptx.subject = `${rotuloDaAula(entrada)} · ${entrada.assunto}`;
@@ -392,5 +396,5 @@ export async function exportarPptx(deck, entrada) {
   }
 
   const nome = `Proff - ${entrada.assunto} - ${rotuloSerie(entrada.serie)}`.replace(/[\\/:*?"<>|]/g, '');
-  await pptx.writeFile({ fileName: `${nome}.pptx` });
+  return salvar(pptx, `${nome}.pptx`);
 }

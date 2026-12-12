@@ -340,7 +340,21 @@ export const rubricaEmLinhas = () => [
   AVISO_NOTA_ZERO,
 ];
 
-const INSTRUCOES_ENEM = 'A partir da leitura dos textos motivadores e com base nos conhecimentos construídos ao longo da sua formação, redija um texto dissertativo-argumentativo em modalidade escrita formal da língua portuguesa, de 8 a 30 linhas. Selecione, organize e relacione argumentos e fatos em defesa de um ponto de vista e apresente uma proposta de intervenção que respeite os direitos humanos, com agente, ação, meio ou modo, finalidade e detalhamento. Não copie os textos motivadores.';
+// Partes obrigatórias da instrução do ENEM: [como reconhecer no enunciado, frase a acrescentar se faltar].
+// Só as que faltam entram (a IA costuma escrever parte delas; repetir tudo deixava a instrução duplicada).
+const PARTES_DA_INSTRUCAO_ENEM = [
+  [/dissertativo-argumentativo/i, 'Redija um texto dissertativo-argumentativo em modalidade escrita formal da língua portuguesa.'],
+  [/\b8\s*a\s*30\s*linhas|\b30 linhas/i, 'O texto deve ter de 8 a 30 linhas.'],
+  [/ponto de vista|argumentos/i, 'Selecione, organize e relacione argumentos e fatos em defesa de um ponto de vista.'],
+  [/proposta de interven/i, 'Apresente uma proposta de intervenção com agente, ação, meio ou modo, finalidade e detalhamento.'],
+  [/direitos humanos/i, 'A proposta deve respeitar os direitos humanos.'],
+  [/n[ãa]o copie|sem copiar|c[óo]pia dos textos/i, 'Não copie os textos motivadores.'],
+];
+
+/** Instrução do ENEM com só as partes que faltam no enunciado ('' se nada falta). */
+export function instrucaoQueFalta(enunciado) {
+  return PARTES_DA_INSTRUCAO_ENEM.filter(([re]) => !re.test(String(enunciado || ''))).map(([, frase]) => frase).join(' ');
+}
 
 /**
  * Proposta de redação: o gabarito é a rubrica do ENEM (por código, nunca inventada pela IA) e as instruções
@@ -350,8 +364,8 @@ export function prepararRedacao(questoes) {
   for (const q of questoes) {
     if (q.tipo !== 'discursiva') continue;
     q.proposta = true;
-    if (!/dissertativo-argumentativo/i.test(q.enunciado) || !/proposta de interven/i.test(q.enunciado)) q.enunciado = `${q.enunciado}\n${INSTRUCOES_ENEM}`;
-    if (!/direitos humanos/i.test(q.enunciado)) q.enunciado = `${q.enunciado} Respeite os direitos humanos.`;
+    const falta = instrucaoQueFalta(q.enunciado);
+    if (falta) q.enunciado = `${String(q.enunciado).trim()}\nInstruções: ${falta}`;
     q.resposta = 'Corrija pela rubrica do ENEM: 5 competências, de 0 a 200 pontos cada (total de 0 a 1000).';
     q.resolucao = rubricaEmLinhas();
     q.verificacao = { resposta_verificador: null, confere: true, rubrica: true };

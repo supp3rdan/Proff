@@ -7,8 +7,9 @@
   "scripts": {
     "dev": "node server.js",
     "demo": "LLM_MOCK=1 DB_MEMORIA=1 node server.js",
-    "test": "node --test && python3 -m unittest discover -s test -p 'test_*.py'",
-    "build": "node scripts/build.js"
+    "test": "node --test test/*.test.js && python3 -m unittest discover -s test -p 'test_*.py'",
+    "build": "node scripts/build.js",
+    "e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -19,6 +20,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "docx": "9.8.1"
+    "docx": "9.8.1",
+    "pptxgenjs": "3.12.0"
   }
 }

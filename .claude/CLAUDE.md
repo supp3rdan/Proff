@@ -8,7 +8,7 @@ Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interat
 |---|---|
 | Runtime | Node ≥20 (CI: 22), ESM (`"type": "module"`), JS puro — sem framework, sem bundler, sem TypeScript |
 | Python | 3.12 (CI), só `api/sympy_comparar.py`; dep única `sympy==1.14.0` |
-| Deps npm | `@supabase/supabase-js` ^2, `@vercel/functions` ^2, `zod` ^4 (só servidor, `lib/validacao.js`); dev: `docx` **9.8.1** (só testes; mesma versão da CDN em `listas.js`) |
+| Deps npm | `@supabase/supabase-js` ^2, `@vercel/functions` ^2, `zod` ^4 (só servidor, `lib/validacao.js`); dev: `docx` **9.8.1** e `pptxgenjs` **3.12.0** (só testes; mesmas versões da CDN) |
 | Front (CDN) | supabase-js@2 ESM, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1 (sob demanda), MathJax, Reveal.js, qrcode |
 | Pacotes | npm (`package-lock.json`) + pip (`requirements.txt`) |
 | IA | Groq (Llama 3.3 texto / gpt-oss matemática), Gemini, OpenRouter — APIs grátis, chaves só no servidor |
@@ -17,7 +17,8 @@ Gerador de plano de aula, slides (.pptx), avaliação c/ gabarito e aula interat
 npm ci && pip install -r requirements.txt   # instalar
 npm run demo        # local sem Supabase e sem IA (DB_MEMORIA=1 LLM_MOCK=1) → http://localhost:3000
 npm run dev         # local com .env real (server.js lê .env sem dotenv)
-npm test            # node --test (test/*.test.js) + python unittest (test/test_*.py) — mesmo comando do CI
+npm test            # node --test test/*.test.js + python unittest (test/test_*.py) — mesmo comando do CI
+npm run e2e         # navegador (Playwright do ambiente, NÃO está no package.json): test/e2e/*.e2e.mjs, ~45 s; fora do CI
 node --test test/unidade.test.js            # só unidade
 node --test test/api.test.js                # só integração da API (modo memória)
 python3 -m unittest discover -s test -p 'test_*.py'
@@ -66,9 +67,10 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Servidor local que imita a Vercel | `server.js` |
 | Rotas, funções, redirects, headers | `vercel.json` |
 | Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
-| Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py` |
+| Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py`; e2e `test/e2e/proff.e2e.mjs` (sobe `server.js` demo em porta livre, bloqueia CDNs, pula se não houver Playwright) |
+| Assunto x BNCC da série (aviso não bloqueante na nova aula): `relacaoDoAssunto` (radical de 4 letras), `avisarAssuntoForaDaSerie` (só Fundamental 2, fora do Inglês) | `public/core/bncc.js`; rota `GET bncc?assunto=` |
 
-Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`. `POST aulas/:id/duplicar` `{nivel, serie, turma_id}` (outra série/nível → novo plano; habilidades fora da série saem). `POST aulas/:id/correcao` `{texto}` (Zod; "Nome (B): A C B" por linha; `""` apaga) → `estado.correcao`; nova prova/versão B/edição da prova zera a correção. `GET turmas/:id/painel` +`habilidades`. `GET uso` → `{usadas, limite, restantes, dia}` (dia de Manaus, `db.diaDeHoje`).
+Aula: `POST aulas` `{etapa, serie, materia, habilidades≤3, assunto, …}` (sem etapa/matéria = série → etapa, Matemática); `POST aulas/:id/gerar` 409 se `!parteDisponivel`. `GET bncc?materia&serie` (público; `&assunto=` → só `relacao {pontos, codigos, avisar, outrasSeries}`). Filtros `?materia=&serie=` em `aulas`, `questoes` (+`habilidade`, `nivel` fácil/médio/difícil), `comunidade`. `POST turmas` `{nome, etapa, serie, materias[]}`. `POST aulas/:id/duplicar` `{nivel, serie, turma_id}` (outra série/nível → novo plano; habilidades fora da série saem). `POST aulas/:id/correcao` `{texto}` (Zod; "Nome (B): A C B" por linha; `""` apaga) → `estado.correcao`; nova prova/versão B/edição da prova zera a correção. `GET turmas/:id/painel` +`habilidades`. `GET uso` → `{usadas, limite, restantes, dia}` (dia de Manaus, `db.diaDeHoje`).
 
 Bimestre: `POST sequencias` `{etapa, serie, materia, …}` (etapas `sequencia` → `planejamento` opcional), `POST sequencias/:id/detalhar` (só `planejamento`), `PATCH sequencias/:id` (cabeçalho professor/escola/turma em `detalhes.cabecalho`). `detalhes.planejamento` = ementa, habilidades (só lista oficial da matéria/série), objetivos, conteúdos, competências (+`area_competencias`, `competencias_especificas_texto` oficial no EM), avaliação. Anual: `POST sequencias` `{abrangencia:'anual', …}` (sem bimestre; etapa única `planejamento-anual`; sem coluna nova: `detalhes.abrangencia`, `detalhes.planejamento_anual.bimestres[1..4]`); `detalhar` refaz o anual; `POST sequencias/:id/bimestre` `{bimestre}` cria a sequência bimestral (`detalhes.origem_anual`, `habilidades_do_ano` vão primeiro no prompt; repetir devolve a existente via `bimestres_criados`).
 
@@ -136,6 +138,9 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | Clique duplo em "Criar conta"/"link por e-mail" mandava 2 e-mails (estoura o SMTP grátis) | botões do login livres durante o pedido | `travar()` em `telaLogin` (um pedido por vez; e-mail aparado) |
 | Trocar questão/criar versões A-B/adicionar do banco: a aba Correção seguia mostrando a correção apagada no servidor | estado local não limpo; sem aviso | `perdasAoMudarGabarito` + `confirmarPerdas`; zerar `estado.correcao` e `t.rascunhoCorrecao` |
 | Leitor de tela relia a página inteira a cada redesenho | `aria-live` na `<main>` | sem `aria-live` na main (avisos usam `role="status"`); link "Pular para o conteúdo" foca `#app` por JS (href `#app` trocaria a rota) |
+| `npm test` passaria a rodar o e2e lento | `node --test` sem argumentos descobre todo `.js/.mjs` em `test/` | `npm test` = `node --test test/*.test.js`; e2e em `test/e2e/*.e2e.mjs` via `npm run e2e` (`node --test` não aceita pasta) |
+| Instrução do ENEM duplicada no enunciado da Redação | faltando uma parte, `prepararRedacao` colava o bloco inteiro | `instrucaoQueFalta` acrescenta só as partes que faltam (idempotente) |
+| Aviso "assunto fora da BNCC" daria alarme falso em 24% dos assuntos do Médio | BNCC do EM é por área e genérica; radical de 5 letras não casa "função/funções" | aviso só no Fundamental 2 (fora do Inglês), radical de 4 letras; teste mede alarme falso < 3% nos assuntos sugeridos |
 | Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
 
 **Armadilhas**

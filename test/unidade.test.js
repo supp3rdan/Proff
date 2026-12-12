@@ -888,3 +888,129 @@ test('mudar o gabarito: lista o que será apagado (versões A/B e correção em 
   assert.deepEqual(perdasAoMudarGabarito({ correcao: null, versoes: null }), []);
   assert.deepEqual(perdasAoMudarGabarito({ versoes: { A: [] }, correcao: { alunos: [{}] } }), ['as versões A e B', 'a correção em lote']);
 });
+
+test('assunto x BNCC da série: relação por radical de 4 letras e aviso só no Fundamental 2 (fora do Inglês)', async () => {
+  const { habilidadesDe, relacaoDoAssunto, avisarAssuntoForaDaSerie } = await import('../public/core/bncc.js');
+  const r = (materia, serie, assunto) => relacaoDoAssunto(habilidadesDe({ materia, serie }), assunto);
+  // casa singular e plural ("função" x "funções") e não casa o que a série não trabalha
+  assert.ok(r('matematica', 1, 'Função afim').pontos > 0);
+  assert.ok(r('historia', 7, 'Grandes navegações').pontos > 0);
+  assert.ok(r('historia', 7, 'Grandes navegações').codigos.includes('EF07HI06'));
+  assert.equal(r('ciencias', 8, 'Densidade e flutuação').pontos, 0);
+  assert.equal(r('historia', 6, 'Revolução Francesa').pontos, 0);
+  assert.deepEqual(r('ciencias', 8, 'aula de'), { pontos: null, codigos: [] }, 'sem palavra útil: nada a dizer');
+  assert.ok(r('ciencias', 8, 'x').pontos === null);
+  // quando avisar
+  const nada = { pontos: 0, codigos: [] };
+  assert.equal(avisarAssuntoForaDaSerie({ etapa: 'fundamental', materia: 'ciencias', relacao: nada }), true);
+  assert.equal(avisarAssuntoForaDaSerie({ etapa: 'medio', materia: 'fisica', relacao: nada }), false, 'BNCC do Médio é genérica: sem aviso');
+  assert.equal(avisarAssuntoForaDaSerie({ etapa: 'fundamental', materia: 'lingua_inglesa', relacao: nada }), false, 'assunto em inglês');
+  assert.equal(avisarAssuntoForaDaSerie({ etapa: 'fundamental', materia: 'ciencias', relacao: { pontos: 2 } }), false);
+  assert.equal(avisarAssuntoForaDaSerie({ etapa: 'fundamental', materia: 'ciencias', relacao: { pontos: null } }), false);
+  // alarme falso baixo: os assuntos sugeridos do próprio app no Fundamental 2 (fora do Inglês) quase sempre combinam
+  const { assuntosSugeridos } = await import('../public/core/assuntos.js');
+  const { MATERIAS } = await import('../public/core/catalogo.js');
+  let total = 0;
+  let falsos = 0;
+  for (const m of MATERIAS.filter((x) => x.etapas.includes('fundamental') && x.id !== 'lingua_inglesa')) {
+    for (const s of [6, 7, 8, 9]) {
+      for (const a of assuntosSugeridos(m.id, s)) {
+        total++;
+        if (avisarAssuntoForaDaSerie({ etapa: 'fundamental', materia: m.id, relacao: r(m.id, s, a) })) falsos++;
+      }
+    }
+  }
+  assert.ok(falsos / total < 0.03, `alarmes falsos: ${falsos} de ${total}`);
+});
+
+test('.pptx de verdade (pptxgenjs 3.12.0, mesma versão da CDN): capa com matéria e série reais, π só em Matemática e nº de slides', async () => {
+  const { createRequire } = await import('node:module');
+  const { inflateRawSync } = await import('node:zlib');
+  const PptxGenJS = createRequire(import.meta.url)('pptxgenjs');
+  const { exportarPptx } = await import('../public/pptx.js');
+  const { montarApresentacao } = await import('../public/core/estrutura.js');
+
+  /** Arquivos do ZIP pelo diretório central: { nome: texto }. */
+  const lerZip = (buf) => {
+    const arquivos = {};
+    let fim = buf.length - 22;
+    while (buf.readUInt32LE(fim) !== 0x06054b50) fim--;
+    let pos = buf.readUInt32LE(fim + 16);
+    for (let i = 0; i < buf.readUInt16LE(fim + 10); i++) {
+      const metodo = buf.readUInt16LE(pos + 10);
+      const tam = buf.readUInt32LE(pos + 20);
+      const nomeLen = buf.readUInt16LE(pos + 28);
+      const nome = buf.toString('utf8', pos + 46, pos + 46 + nomeLen);
+      const local = buf.readUInt32LE(pos + 42);
+      const inicio = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+      const dados = buf.subarray(inicio, inicio + tam);
+      if (!nome.endsWith('/')) arquivos[nome] = (metodo === 8 ? inflateRawSync(dados) : dados).toString('utf8');
+      pos += 46 + nomeLen + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
+    }
+    return arquivos;
+  };
+  const gerar = async (entrada, secoes) => {
+    const deck = montarApresentacao({ titulo: `Aula de ${entrada.assunto}`, objetivos: ['Aprender'] }, secoes, entrada);
+    let nome = '';
+    const buffer = await exportarPptx(deck, entrada, {
+      Biblioteca: PptxGenJS,
+      salvar: (pptx, arquivo) => { nome = arquivo; return pptx.write({ outputType: 'nodebuffer' }); },
+    });
+    const zip = lerZip(buffer);
+    const slides = Object.keys(zip).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    // slide 1 = capa
+    return { deck, nome, slides, capa: zip['ppt/slides/slide1.xml'] };
+  };
+  const conteudo = (secao, titulo) => ({ tipo: 'conteudo', secao, titulo, topicos: ['um tópico', 'outro tópico'] });
+
+  const historia = await gerar({ materia: 'historia', serie: '7', etapa: 'fundamental', assunto: 'Grandes navegações' }, {
+    introducao: [conteudo('introducao', 'De onde vêm as especiarias?')],
+    teoria: [conteudo('teoria', 'As viagens')],
+    aplicacoes: [{ tipo: 'exemplo', secao: 'aplicacoes', titulo: 'Fonte', enunciado: 'Carta de Caminha', passos: ['Quem escreve?'], resposta: 'Um escrivão' }],
+    pratica: [{ tipo: 'exercicio', secao: 'pratica', titulo: 'Debate', enunciado: 'Descobrimento ou encontro?', resposta: 'Pontos esperados' }],
+  });
+  assert.match(historia.capa, /HISTÓRIA · 7º ANO DO ENSINO FUNDAMENTAL/);
+  assert.ok(!historia.capa.includes('π'), 'sem π fora de Matemática');
+  assert.ok(!/MATEMÁTICA/.test(historia.capa));
+  // capa + 4 divisores + 2 conteúdos + 1 exemplo + exercício (2 slides: pergunta e resposta) + resumo = 11
+  const esperado = historia.deck.slides.reduce((n, s) => n + (s.tipo === 'exercicio' ? 2 : 1), 0);
+  assert.equal(esperado, 11);
+  assert.equal(historia.slides.length, esperado);
+  assert.equal(historia.nome, 'Proff - Grandes navegações - 7º ano.pptx');
+
+  const avisos = console.warn;
+  console.warn = () => {}; // sem MathJax no Node, a fórmula vira texto (o próprio pptx.js avisa)
+  try {
+    const mat = await gerar({ materia: 'matematica', serie: '1', etapa: 'medio', assunto: 'Função afim' }, {
+      teoria: [conteudo('teoria', 'Ideia')],
+      formulas: [{ ...conteudo('formulas', 'Lei de formação'), formula: 'f(x) = ax + b' }],
+    });
+    assert.match(mat.capa, /MATEMÁTICA · 1ª SÉRIE DO ENSINO MÉDIO/);
+    assert.ok(mat.capa.includes('π'), 'π na capa de Matemática');
+    assert.equal(mat.slides.length, mat.deck.slides.length);
+  } finally {
+    console.warn = avisos;
+  }
+});
+
+test('Redação: a instrução do ENEM entra só com as partes que faltam (sem duplicar o que a IA escreveu)', async () => {
+  const { instrucaoQueFalta, prepararRedacao } = await import('../public/core/validadores.js');
+  const completa = 'Redija um texto dissertativo-argumentativo de 8 a 30 linhas, defendendo um ponto de vista, com proposta de intervenção que respeite os direitos humanos. Não copie os textos motivadores.';
+  assert.equal(instrucaoQueFalta(completa), '', 'nada falta');
+  const parcial = instrucaoQueFalta('Tema: leitura. Texto I: a. Texto II: b. Com base nos textos, redija um texto dissertativo-argumentativo.');
+  assert.ok(!/dissertativo-argumentativo/.test(parcial), 'o tipo textual já estava: não repete');
+  assert.match(parcial, /8 a 30 linhas/);
+  assert.match(parcial, /proposta de intervenção/);
+  assert.match(parcial, /direitos humanos/);
+  assert.match(parcial, /Não copie/);
+  // idempotente: preparar duas vezes não acrescenta de novo
+  const q = { numero: 1, tipo: 'discursiva', enunciado: 'Tema: leitura. Texto I: a. Texto II: b. Redija um texto dissertativo-argumentativo.', alternativas: [], resposta: '', resolucao: [] };
+  prepararRedacao([q]);
+  const depois = q.enunciado;
+  prepararRedacao([q]);
+  assert.equal(q.enunciado, depois);
+  assert.equal((q.enunciado.match(/dissertativo-argumentativo/gi) || []).length, 1);
+  assert.equal((q.enunciado.match(/Instruções:/g) || []).length, 1);
+  // enunciado vazio: recebe a instrução inteira
+  assert.equal(instrucaoQueFalta('').split('. ').length >= 6, true);
+});

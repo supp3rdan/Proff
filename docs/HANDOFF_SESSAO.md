@@ -3,9 +3,9 @@
 Leia este arquivo e `.claude/CLAUDE.md` (convenções, arquitetura e armadilhas; **não repetido aqui**). Idioma: pt-BR em tudo (código, UI, commits, respostas). O dono é o professor/desenvolvedor do repo `supp3rdan/Proff`; fala português informal e curto.
 
 ## Estado atual (12/12/2026)
-- Produção: https://proff-math.vercel.app. `main` = `e9bc0be`, igual à branch `claude/confident-babbage-6gz9wd`. Árvore limpa.
-- Commit anterior seguro para voltar: `c405ec0` (antes das correções de uso) e `4d32feb` (antes de tudo).
-- Testes: `npm test` = 48 Node + 3 Python, verdes. `node --check <arquivo>` aceita um arquivo por vez.
+- Produção: https://proff-math.vercel.app. `main` = `e9bc0be`. A branch `claude/confident-babbage-6gz9wd` está à frente (revisão de uso `ac47fae` + itens abaixo), **ainda não mesclada**: só mesclar quando o dono pedir.
+- Commits seguros para voltar: `e9bc0be` (produção atual), `c405ec0`, `4d32feb` (antes de tudo).
+- Testes: `npm test` = 53 Node + 3 Python, verdes. `npm run e2e` = 8 testes de navegador (~45 s), verdes. `node --check <arquivo>` aceita um arquivo por vez.
 - Migrações do Supabase **já rodadas pelo dono**: `20261211000000_materias.sql`, `20261211000001_bncc_completa.sql` (colada em 12 partes de `supabase/bncc-em-partes/`, porque o SQL Editor do celular corta ~32 mil caracteres) e `20261212000000_uso_diario_manaus.sql`.
 
 ## Regras do dono (valem sempre)
@@ -23,18 +23,25 @@ Leia este arquivo e `.claude/CLAUDE.md` (convenções, arquitetura e armadilhas;
 - **Planejamento anual** (`POST sequencias {abrangencia:'anual'}`): 4 bimestres com BNCC sem repetição, .docx, "Detalhar este bimestre" cria o bimestral; o bimestral segue igual. Menu agora diz "Planejamento".
 - **Correções de uso (último commit)**: capa/.pptx com matéria real e π só em Matemática; texto da correção em lote preservado em erro; `ocupado()/executarNoBotao()` contra clique duplo; `validarEdicaoDeQuestao`; contador "só a última requisição vale"; polling com 1 aviso por queda; pilha de modais (Esc só no topo; resolver a promessa **antes** de `j.fechar()`); QR com nome seguro; `slides.html?aula=<id>`; aula interativa (desafio vazio, ponto só no 1º acerto, erros por par, chave de progresso por link, gráfico vazio). Módulos puros novos: `public/core/{arquivos,assincrono,jogos}.js` (`jogos.js` é embutido na página do aluno: só `export function`).
 
+## Última rodada (depois do handoff original)
+- Revisão de uso (`ac47fae`): login sem e-mail duplicado; aviso + estado coerente ao mudar o gabarito; acessibilidade (sem aria-live na main, "Pular para o conteúdo", landmarks).
+- e2e no repositório (`npm run e2e`, `test/e2e/proff.e2e.mjs`); `npm test` fixado em `test/*.test.js`.
+- Aviso "assunto não aparece na BNCC da série" (só Fundamental 2, fora do Inglês; no Médio daria 24% de alarme falso).
+- Teste do .pptx de verdade (pptxgenjs 3.12.0 em devDependencies; `exportarPptx(deck, entrada, { Biblioteca, salvar })`).
+- `ocupado()` nos Excluir; instrução do ENEM sem duplicar (`instrucaoQueFalta`); guia de 3 passos na biblioteca vazia.
+- Proposta de correção de discursivas/redações: `docs/PROPOSTA_CORRECAO_DISCURSIVAS.md` (**aguarda aprovação; não implementar antes**).
+
 ## Pendências / riscos conhecidos
 - Tudo foi testado com IA **simulada** (`LLM_MOCK=1`); falta gerar aulas reais (chaves Groq/Gemini/OpenRouter) de cada matéria num preview da Vercel e revisar a qualidade.
 - Validadores pegam erro de forma (datas, unidades, equações, citações), **não** provam que fato/obra/citação existe: depende do `[CONFERIR]` e do aviso "Conteúdo gerado por IA: revise antes de usar em sala." em toda aula.
 - Aviso de nota zero da rubrica ENEM foi escrito de memória da Cartilha do Inep: conferir com a cartilha vigente.
 - Correção automática só de múltipla escolha; discursivas e redações de alunos não.
-- Na Redação a instrução do ENEM pode aparecer duplicada no enunciado (código acrescenta se faltar parte).
-- O .pptx não foi aberto em navegador real (pptxgenjs vem de CDN, bloqueada no sandbox); há só teste unitário da capa.
+- O .pptx é gerado de verdade nos testes (Node), mas fórmulas viram texto lá (sem MathJax); a imagem de fórmula só roda no navegador.
 - Progresso "Entendi!" de alunos no meio de uma aula foi zerado pela nova chave (sem compatibilidade, de propósito).
 - Não implementado do pedido original: planejamento **anual** já feito; faltam só itens de polimento (ex.: comunidade por matéria já existe; exportação PDF é "Imprimir/PDF" do navegador).
 
 ## Como trabalhar aqui (atalhos)
-- Rodar local: `npm run demo` (porta 3000) ou `DB_MEMORIA=1 LLM_MOCK=1 PORT=31xx node server.js &`; parar só o que você iniciou (`kill $(lsof -t -i:PORTA)`).
+- e2e: `npm run e2e` (Playwright do ambiente). Rodar local: `npm run demo` (porta 3000) ou `DB_MEMORIA=1 LLM_MOCK=1 PORT=31xx node server.js &`; parar só o que você iniciou (`kill $(lsof -t -i:PORTA)`).
 - Suíte completa leva ~2–3 min: rodar em background e esperar (`tail --pid=$(pgrep -f "npm test")`); testes da API: `node --test test/api.test.js`.
 - Navegador: Playwright já instalado (`require('playwright')`), CDNs bloqueadas → `page.route(/cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis/, …fulfill vazio)`; localizar campos por `label.campo:has(> span:text-is("Rótulo")) :is(select,input,textarea)`. Scripts de exemplo (podem ter sumido): `/tmp/claude-0/s/834201679037/scratchpad/e2e/*.mjs`.
 - Editar com scripts Python de substituição exata (assert `count==1`) funcionou bem para arquivos grandes (`aula.js`, `listas.js`, `prompts.js`).
