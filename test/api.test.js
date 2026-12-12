@@ -470,3 +470,20 @@ test('GET bncc?assunto=: relação com a BNCC da série e onde mais o assunto ap
   const semAssunto = (await chamar('GET', 'bncc?materia=historia&serie=7')).dados;
   assert.equal(semAssunto.habilidades.length, 17, 'sem assunto: a lista como antes');
 });
+
+test('slides fora de Matemática passam pela revisão de fatos e anacronismos (etapa opcional); Matemática não', async () => {
+  const lia = await login('lia@escola.br');
+  const h = (await chamar('POST', 'aulas', { token: lia, corpo: { etapa: 'medio', serie: '2', materia: 'historia', assunto: 'Transição do feudalismo ao capitalismo' } })).dados;
+  await esperarTarefa(lia, h.tarefa.id);
+  const r = (await chamar('POST', `aulas/${h.aula.id}/gerar`, { token: lia, corpo: { tipo: 'slides' } })).dados;
+  assert.ok(r.tarefa.etapas.some((e) => e.id === 'revisao-factual' && e.opcional), 'etapa de revisão presente e opcional');
+  const pronta = await esperarTarefa(lia, r.tarefa.id);
+  assert.equal(pronta.status, 'pronta');
+  assert.equal(pronta.etapas.at(-1).id, 'revisao-factual');
+  assert.equal(pronta.etapas.at(-1).situacao, 'pronto');
+  const m = (await chamar('POST', 'aulas', { token: lia, corpo: { serie: '1', assunto: 'Função afim' } })).dados;
+  await esperarTarefa(lia, m.tarefa.id);
+  const rm = (await chamar('POST', `aulas/${m.aula.id}/gerar`, { token: lia, corpo: { tipo: 'slides' } })).dados;
+  assert.ok(!rm.tarefa.etapas.some((e) => e.id === 'revisao-factual'), 'Matemática: sem a etapa');
+  await esperarTarefa(lia, rm.tarefa.id);
+});

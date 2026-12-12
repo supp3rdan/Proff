@@ -319,6 +319,13 @@ function planejamentoAnualGenerico(texto) {
 export function respostaSimulada(tarefa, usuario) {
   const texto = String(usuario);
   if (tarefa === 'planejamento-anual') return JSON.stringify(planejamentoAnualGenerico(texto));
+  // revisão factual simulada: aponta o erro clássico "população cresce no século XIV" (havia queda, com a Peste Negra)
+  if (tarefa === 'revisao-factual') {
+    const slides = JSON.parse(texto.match(/Slides: (\[[\s\S]*?\])\n/)?.[1] || '[]');
+    const achados = slides.filter((s) => /s[eé]culo XIV/i.test(s.texto) && /popula[cç][aã]o (?:cresce|aumenta)/i.test(s.texto))
+      .map((s) => ({ slide: s.slide, trecho: 'população cresce', problema: 'No século XIV a população europeia caiu muito (fome e Peste Negra).', correcao: 'Diga que a população caiu no século XIV e voltou a crescer a partir do século XV.' }));
+    return JSON.stringify({ achados });
+  }
   const materia = marca(texto, 'materia') || 'matematica';
   const exemplo = respostaDaMateria(materia, tarefa, texto); // Ciências e Língua Portuguesa
   if (exemplo) return exemplo;

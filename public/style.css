@@ -377,3 +377,8 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 .passo-guia { display: flex; gap: 12px; align-items: flex-start; }
 .passo-guia p { margin: 4px 0 0; color: var(--suave); }
 .passo-numero { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--azul); color: #fff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+
+/* slide marcado pela revisão factual */
+.revisar-slide { margin-top: 6px; padding: 8px 10px; background: #fff4e5; border-left: 4px solid var(--laranja-texto, #a34c00); border-radius: 8px; color: var(--texto); font-size: .85rem; }
+.revisar-slide strong { color: var(--laranja-texto, #a34c00); }
+.revisar-slide ul { margin: 4px 0 0; padding-left: 18px; }

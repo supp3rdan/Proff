@@ -14,6 +14,7 @@ import {
   promptSequencia,
   promptPlanejamento,
   promptPlanejamentoAnual,
+  promptRevisaoFactual,
   promptRegerarSlide,
   promptRegerarQuestao,
 } from './prompts.js?v=__VERSAO__';
@@ -22,6 +23,7 @@ import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
 import {
   compararGrandezas, validarQuestoesDaMateria, nomeDoValidador, garantirSegurancaNosSlides, garantirSegurancaNoPlano,
   marcarDatasNosSlides, avisosDoPlano, marcarEquacoesNosSlides, prepararRedacao, NATUREZA,
+  validarRevisaoFactual, marcarRevisaoNosSlides,
 } from './validadores.js?v=__VERSAO__';
 import {
   IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
@@ -163,6 +165,26 @@ export async function formatarSlides(llm, entrada, secao, material) {
   if (['historia', 'geografia', 'arte', 'filosofia', 'sociologia'].includes(materiaDe(entrada))) slides = marcarDatasNosSlides(slides);
   if (materiaDe(entrada) === 'quimica') slides = marcarEquacoesNosSlides(slides);
   return { slides, provedor };
+}
+
+/**
+ * Revisão de fatos e anacronismos dos slides prontos: 2º modelo (outro provedor) + checagem por código.
+ * Marca `slide.revisao` no próprio deck e devolve { total, provedor }.
+ */
+export async function revisarSlides(llm, entrada, deck, plano) {
+  const contextoDaAula = `${entrada.assunto} ${plano?.titulo || ''}`;
+  let achados = [];
+  let provedor = 'código';
+  try {
+    const r = await llm.gerarJSON({ ...promptRevisaoFactual(entrada, deck.slides || []), tarefa: 'revisao-factual', perfil: 'texto', comecarPor: 1, temperatura: 0 });
+    achados = validarRevisaoFactual(r.dados, (deck.slides || []).length);
+    provedor = r.provedor;
+  } catch (erro) {
+    // a revisão é uma ajuda: sem ela, os slides continuam válidos (fica só a checagem por código)
+    console.warn('[slides] revisão factual indisponível:', erro.message);
+  }
+  const total = marcarRevisaoNosSlides(deck, { achados, contexto: contextoDaAula, materia: materiaDe(entrada) });
+  return { total, provedor };
 }
 
 // ---------- prova: objetivas → discursivas → conferência ----------

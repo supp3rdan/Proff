@@ -203,6 +203,7 @@ Regras:
 - Use só o conteúdo do material; não invente informação nova.
 - No máximo 4 tópicos por slide, cada um com até 12 palavras.
 - Linguagem direta e objetiva, sem personagens, histórias inventadas, exageros ou dramatização.
+- Ao citar uma fonte, escreva a referência completa (autor ou instituição, título e ano) em um tópico próprio, sem cortar.
 - "notas": orientação prática para o professor (o que explicar, o que perguntar à turma), em 1 ou 2 frases objetivas.
 - Entre ${secao.id === 'teoria' ? '2 e 4' : '1 e 3'} slides.
 
@@ -445,6 +446,30 @@ ${listaBncc(bncc)}
 
 Formato do JSON:
 { "ementa": "string", "bimestres": [{ "bimestre": 1, "habilidades": [{ "codigo": "código da lista" }], "objetivos": ["string"], "conteudos": [{ "tema": "string", "topicos": ["string"] }] }], "competencias_gerais": [1], "avaliacao": ["string"], "recuperacao": "string" }`,
+  };
+}
+
+/**
+ * Revisão factual dos slides por OUTRO modelo (comecarPor: 1): aponta só erro de fato, anacronismo ou simplificação
+ * que leva a erro. Não reescreve nada: o professor decide. [revisao-factual]
+ */
+export function promptRevisaoFactual(entrada, slides) {
+  const lista = slides.map((s, i) => ({ slide: i + 1, tipo: s.tipo, texto: [s.titulo, ...(s.topicos || []), s.destaque, s.enunciado, ...(s.passos || []), s.resposta].filter(Boolean).join(' · ') }))
+    .filter((s) => !['capa', 'secao'].includes(s.tipo));
+  return {
+    sistema: regras(entrada),
+    usuario: `${contexto(entrada)}
+
+Você é o revisor de conteúdo desta aula [revisao-factual]. Leia os slides abaixo e aponte SOMENTE:
+- afirmações factualmente erradas (datas, séculos, tendências, autores, lugares, números);
+- anacronismos (termo, instituição ou prática que não existia no período tratado);
+- simplificações que levam o aluno a um erro (causa única para processo longo, generalização falsa).
+Não aponte estilo, ortografia nem preferências didáticas. Na dúvida, não aponte. Não invente fontes.
+
+Slides: ${JSON.stringify(lista)}
+
+Formato do JSON (lista vazia se estiver tudo certo):
+{ "achados": [{ "slide": 4, "trecho": "trecho exato do slide", "problema": "o que está errado e por quê, em 1 frase", "correcao": "como escrever certo, em 1 frase" }] }`,
   };
 }
 

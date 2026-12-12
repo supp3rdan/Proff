@@ -1059,3 +1059,64 @@ test('slides.html não depende do Reveal.js nem de CDN para apresentar', async (
   assert.match(css, /section\.slide-secao \{ background: #163a5c/);
   assert.ok(!/--suave: #5b6876/.test(css), 'cinza com contraste abaixo de 7:1 trocado');
 });
+
+test('revisão de conteúdo: ano de publicação não é erro de data, anacronismos e achados da 2ª revisão nos slides', async () => {
+  const v = await import('../public/core/validadores.js');
+  // falso positivo da avaliação real: ano da publicação do atlas lido como data do fato
+  const fonte = 'Mapa das rotas comerciais atlânticas do século XV (Instituto de Geografia da USP, Atlas Histórico, 2020).';
+  assert.deepEqual(v.problemasDeDatas(fonte), [], 'citação "(…, 2020)" não é data do fato');
+  assert.equal(v.problemasDeDatas('No século XV, em 2020, algo aconteceu.').length, 1, 'fora de citação continua sendo apontado');
+  assert.deepEqual(v.avisosDoPlano('historia', { titulo: 'Rotas', etapas: [] }, { fontes: [{ descricao: 'Mapa do século XV', referencia: 'Atlas Histórico, 2020' }] }), []);
+  // anacronismos: só em período pré-industrial, e não quando o texto compara com hoje
+  const feudal = 'Transição do feudalismo ao capitalismo';
+  assert.deepEqual(v.anacronismosPossiveis('A acumulação gera mercado de ações e investidores lucram sem produzir.', feudal), ['mercado de ações', 'investidores']);
+  assert.deepEqual(v.anacronismosPossiveis('Hoje, o mercado de ações é diferente do comércio feudal.', feudal), [], 'comparação explícita com o presente');
+  assert.deepEqual(v.anacronismosPossiveis('Investidores compram ações.', 'Crise de 2008'), [], 'período contemporâneo: não aponta');
+  assert.deepEqual(v.avisosDoPlano('historia', { titulo: 'Feudalismo', etapas: [{ descricao: 'Discutir como investidores agiam no feudalismo.' }] }, {}).length, 1);
+  // achados da IA: slide existente, sem repetição, textos curtos
+  const achados = v.validarRevisaoFactual({ achados: [
+    { slide: 6, trecho: 'população cresce', problema: 'No século XIV a população caiu.', correcao: 'Diga que caiu.' },
+    { slide: 6, trecho: 'x', problema: 'No século XIV a população caiu.', correcao: '' },
+    { slide: 99, trecho: 'x', problema: 'slide inexistente' },
+    { slide: 2, trecho: 'x', problema: '' },
+  ] }, 10);
+  assert.deepEqual(achados.map((a) => a.slide), [5], 'numeração humana (6) vira índice 5; duplicado e inválidos saem');
+  assert.deepEqual(v.validarRevisaoFactual(null, 10), []);
+  // marcação nos slides: capa e divisor nunca; código + IA juntos; slide limpo perde a marca antiga
+  const deck = { slides: [
+    { tipo: 'capa', titulo: feudal }, { tipo: 'secao', titulo: 'Contexto' },
+    { tipo: 'conteudo', titulo: 'Acumulação', topicos: ['A acumulação gera mercado de ações'] },
+    { tipo: 'conteudo', titulo: 'População', topicos: ['A população cresce no século XIV'] },
+    { tipo: 'conteudo', titulo: 'Ok', topicos: ['Comércio nas cidades'], revisao: [{ problema: 'antigo' }] },
+  ] };
+  const total = v.marcarRevisaoNosSlides(deck, { achados: [{ slide: 3, trecho: 'cresce', problema: 'No século XIV a população caiu.', correcao: 'Caiu.' }], contexto: feudal, materia: 'historia' });
+  assert.equal(total, 2);
+  assert.match(deck.slides[2].revisao[0].problema, /anacronismo.*mercado de ações/);
+  assert.equal(deck.slides[3].revisao[0].origem, 'ia');
+  assert.equal(deck.slides[4].revisao, undefined, 'marca antiga some quando não há mais problema');
+  assert.equal(deck.slides[0].revisao, undefined);
+});
+
+test('revisarSlides: usa outro provedor, marca os slides e não derruba a geração se a revisão falhar', async () => {
+  const { revisarSlides } = await import('../public/core/gerador.js');
+  const deck = () => ({ slides: [{ tipo: 'capa', titulo: 'T' }, { tipo: 'conteudo', titulo: 'População', topicos: ['A população cresce no século XIV'] }] });
+  const pedidos = [];
+  const llm = { gerarJSON: async (p) => { pedidos.push(p); return { dados: { achados: [{ slide: 2, trecho: 'cresce', problema: 'Caiu no século XIV.', correcao: 'Caiu.' }] }, provedor: 'gemini' }; } };
+  const d1 = deck();
+  const r = await revisarSlides(llm, { materia: 'historia', serie: '2', assunto: 'Transição do feudalismo' }, d1, { titulo: 'Feudalismo' });
+  assert.equal(r.total, 1);
+  assert.equal(pedidos[0].comecarPor, 1, 'outro provedor revisa');
+  assert.equal(pedidos[0].tarefa, 'revisao-factual');
+  assert.match(pedidos[0].usuario, /anacronismos/);
+  assert.equal(d1.slides[1].revisao[0].problema, 'Caiu no século XIV.');
+  const avisar = console.warn;
+  console.warn = () => {};
+  try {
+    const d2 = deck();
+    const falhou = await revisarSlides({ gerarJSON: async () => { throw new Error('fora do ar'); } }, { materia: 'historia', serie: '2', assunto: 'x' }, d2, {});
+    assert.equal(falhou.provedor, 'código', 'sem IA, fica a checagem por código');
+    assert.equal(falhou.total, 0);
+  } finally {
+    console.warn = avisar;
+  }
+});

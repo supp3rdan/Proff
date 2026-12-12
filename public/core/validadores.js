@@ -180,9 +180,15 @@ function deRomano(r) {
 }
 
 /** Problemas de datas num texto: ano no futuro e ano fora do século citado na mesma frase. */
+/**
+ * Tira citações bibliográficas "(Autor ou instituição, Título, 2020)": o ano é da publicação, não do fato.
+ * Era o falso positivo "o ano 2020 não combina com o século" numa fonte como "Atlas Histórico, 2020".
+ */
+export const semCitacoes = (texto) => String(texto || '').replace(/\([^()]*,\s*(?:1[5-9]|20)\d{2}[a-z]?\)/gi, ' ');
+
 export function problemasDeDatas(texto) {
   const problemas = [];
-  for (const frase of String(texto || '').split(/(?<=[.;!?])\s+|\n/)) {
+  for (const frase of semCitacoes(texto).split(/(?<=[.;!?])\s+|\n/)) {
     if (/\ba\.\s?C\.|\bantes de cristo\b/i.test(frase)) continue;
     const anos = [...frase.matchAll(/\b(1\d{3}|2\d{3})\b/g)].map((m) => Number(m[1]));
     for (const ano of anos) if (ano > ANO_ATUAL && !/\b(proje[cç][aã]o|previs|at[eé]|meta|2030|agenda)\b/i.test(frase)) problemas.push(`O ano ${ano} está no futuro.`);
@@ -212,13 +218,81 @@ export function marcarDatasNosSlides(slides) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Anacronismos e revisão factual dos slides
+// ---------------------------------------------------------------------------
+
+/** Aula sobre período anterior à industrialização (até o século XVIII)? */
+const PERIODO_PRE_INDUSTRIAL = /feudal|medieva|idade m[eé]dia|antiguidade|renascimento|mercantilis|absolutis|grandes navega|colonial|col[oô]nia|escravid[aã]o colonial|s[eé]culos?\s+(?:I{1,3}|IV|V|VI{1,3}|IX|X{1,2}|XI{1,3}|XIV|XV|XVI{1,2}|XVIII)\b/i;
+// termos de instituições e práticas posteriores (século XIX em diante)
+const TERMOS_MODERNOS = [
+  ['mercado de ações', /mercados? de a[cç][oõ]es/i], ['bolsa de valores', /bolsas? de valores/i], ['investidores', /investidor(?:es)?\b/i],
+  ['acionistas', /acionistas?/i], ['produção industrial', /produ[cç][aã]o industrial/i], ['industrialização', /industrializa[cç][aã]o/i],
+  ['internet', /\binternet\b/i], ['globalização', /globaliza[cç][aã]o/i], ['multinacionais', /multinaciona/i], ['PIB', /\bPIB\b/],
+];
+
+/**
+ * Termos modernos num texto sobre período pré-industrial (lista curta e conservadora: só aponta, não corrige).
+ * Se o próprio texto marca a comparação com o presente ("hoje", "atualmente", "séculos depois"), não aponta.
+ */
+export function anacronismosPossiveis(texto, contexto = '') {
+  const t = String(texto || '');
+  if (!PERIODO_PRE_INDUSTRIAL.test(`${contexto} ${t}`)) return [];
+  return TERMOS_MODERNOS.filter(([, re]) => {
+    const m = t.match(re);
+    if (!m) return false;
+    const perto = t.slice(Math.max(0, m.index - 80), m.index + 80);
+    return !/\b(hoje|atualmente|nos dias de hoje|s[eé]culos depois|mais tarde|futur|contempor[aâ]ne|revolu[cç][aã]o industrial)/i.test(perto);
+  }).map(([termo]) => termo);
+}
+
+/** Texto de um slide (título, tópicos, destaque, enunciado, passos, resposta) para revisão. */
+export const textoParaRevisao = (s) => [s.titulo, ...(s.topicos || []), s.destaque, s.enunciado, ...(s.passos || []), s.resposta].filter(Boolean).join(' · ');
+
+/**
+ * Confere e limpa os achados da revisão factual da IA: slide existente (numeração do 1), textos curtos, sem repetição.
+ * Devolve [{ slide (índice 0..n-1), trecho, problema, correcao }].
+ */
+export function validarRevisaoFactual(dados, totalSlides) {
+  const texto = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const vistos = new Set();
+  return (Array.isArray(dados?.achados) ? dados.achados : []).map((a) => ({
+    slide: Math.trunc(Number(a?.slide)) - 1,
+    trecho: texto(a?.trecho, 200),
+    problema: texto(a?.problema, 300),
+    correcao: texto(a?.correcao, 300),
+  })).filter((a) => a.slide >= 0 && a.slide < totalSlides && a.problema && !vistos.has(`${a.slide}:${a.problema}`) && vistos.add(`${a.slide}:${a.problema}`)).slice(0, 20);
+}
+
+/**
+ * Marca os slides com o que precisa de revisão (`slide.revisao`): anacronismos (código) + achados da IA.
+ * O professor vê "⚠ Revisar" no slide; editar ou refazer o slide limpa a marca. Devolve o total de marcas.
+ */
+export function marcarRevisaoNosSlides(deck, { achados = [], contexto = '', materia } = {}) {
+  let total = 0;
+  (deck?.slides || []).forEach((s, i) => {
+    if (['capa', 'secao'].includes(s.tipo)) return;
+    const itens = [];
+    if (materia === 'historia') {
+      for (const termo of anacronismosPossiveis(textoParaRevisao(s), contexto)) itens.push({ trecho: termo, problema: `Possível anacronismo: "${termo}" não existia no período desta aula.`, correcao: '', origem: 'codigo' });
+    }
+    for (const a of achados.filter((x) => x.slide === i)) itens.push({ trecho: a.trecho, problema: a.problema, correcao: a.correcao, origem: 'ia' });
+    if (itens.length) { s.revisao = itens; total += itens.length; } else delete s.revisao;
+  });
+  return total;
+}
+
 const HUMANAS_E_ARTE = ['historia', 'geografia', 'filosofia', 'sociologia', 'arte'];
 
 /** Avisos sobre o plano de aula (lista de textos). */
 export function avisosDoPlano(materia, plano, visao) {
   const avisos = [];
-  const texto = [plano?.titulo, ...(plano?.objetivos || []), ...(plano?.etapas || []).map((e) => e.descricao), ...(visao?.fontes || []).map((f) => `${f.descricao} ${f.referencia}`)].join('. ');
+  // a referência da fonte (autor, título, ano de publicação) não entra na checagem de datas
+  const texto = [plano?.titulo, ...(plano?.objetivos || []), ...(plano?.etapas || []).map((e) => e.descricao), ...(visao?.fontes || []).map((f) => f.descricao)].join('. ');
   if (HUMANAS_E_ARTE.includes(materia)) avisos.push(...problemasDeDatas(texto));
+  if (materia === 'historia') {
+    for (const termo of anacronismosPossiveis(texto, `${plano?.titulo || ''} ${visao?.tema || ''}`)) avisos.push(`Possível anacronismo: "${termo}" não existia no período desta aula. Confira.`);
+  }
   if (materia === 'quimica') for (const eq of equacoesDesbalanceadas(texto)) avisos.push(`Equação desbalanceada no plano: ${eq}`);
   if (materia === 'educacao_fisica' && Array.isArray(plano?.etapas)) {
     const nomes = plano.etapas.map((e) => e.nome.toLowerCase()).join(' ');

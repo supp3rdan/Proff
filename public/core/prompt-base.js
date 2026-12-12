@@ -47,7 +47,7 @@ const BASES = {
   historia: humanas(
     'Explicação do período e dos processos: quando, onde, quem e por quê, com uma linha do tempo simples.',
     { nome: 'Análise de fontes históricas', instrucoes: 'Leitura guiada de um documento, imagem, mapa ou objeto histórico que exista de verdade, com a referência. Se não tiver certeza da referência, descreva o tipo de fonte e peça ao professor que escolha uma.' },
-    ['Use datas, nomes e acontecimentos só quando tiver certeza; o que for incerto vai com [CONFERIR].', 'Quando houver, apresente diferentes interpretações historiográficas e evite anacronismos.'],
+    ['Use datas, nomes e acontecimentos só quando tiver certeza; o que for incerto vai com [CONFERIR].', 'Quando houver, apresente diferentes interpretações historiográficas.', 'Evite anacronismos: não use instituições, termos e práticas de épocas posteriores ao período tratado (ex.: mercado de ações, investidores, produção industrial no feudalismo ou na transição para o capitalismo). Cuidado com tendências por século (ex.: no século XIV a população europeia caiu, com a fome e a Peste Negra).', 'Não simplifique processos longos em uma única causa: explique que foram graduais e com várias causas.'],
   ),
   geografia: humanas(
     'Conceitos geográficos (paisagem, lugar, território, região, escala) aplicados ao tema.',

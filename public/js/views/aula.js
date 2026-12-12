@@ -371,8 +371,10 @@ export async function telaAula(alvo, aulaId, ctx) {
       conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'Os slides estão sendo gerados, uma parte por vez…' : 'Os slides são criados a partir do plano: introdução, teoria, fórmulas, aplicações e prática.'));
       return;
     }
-    conteudo.append(
-      el('p', { classe: 'dica', texto: 'Na apresentação, aperte S para as anotações do professor e F para tela cheia. Use ✏️ para editar e 🔄 para pedir outra versão de um slide.' }),
+    const marcados = deck.slides.filter((s) => s.revisao?.length).length;
+    anexar(conteudo,
+      marcados ? el('p', { classe: 'aviso aviso-atencao', role: 'status', texto: `A revisão automática marcou ${marcados} slide${marcados > 1 ? 's' : ''} com possível erro de fato, data ou anacronismo. Confira os slides com "⚠ Revisar" e corrija com ✏️ ou 🔄.` }) : null,
+      el('p', { classe: 'dica', texto: 'Na apresentação, use as setas ou os botões para avançar, S para as anotações do professor e F para tela cheia. Use ✏️ para editar e 🔄 para pedir outra versão de um slide.' }),
       el('div', { classe: 'grade-slides' }, deck.slides.map((s, i) => {
         const sec = montarSlide(s, { fragmentos: false });
         sec.querySelector('.notes')?.remove();
@@ -385,6 +387,10 @@ export async function telaAula(alvo, aulaId, ctx) {
               editavel ? botao('✏️', () => editarSlide(i), 'botao-icone') : null,
               ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? botao('🔄', ocupado('⏳', () => refazerSlide(i)), 'botao-icone') : null,
             ]),
+            s.revisao?.length ? el('div', { classe: 'revisar-slide', role: 'note' }, [
+              el('strong', { texto: '⚠ Revisar' }),
+              el('ul', {}, s.revisao.map((r) => el('li', { texto: `${r.problema}${r.correcao ? ` Sugestão: ${r.correcao}` : ''}` }))),
+            ]) : null,
             el('span', { texto: s.notas || '' }),
           ]),
         ]);
@@ -425,6 +431,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           const v = c.value.trim();
           s[k] = ['topicos', 'passos'].includes(k) ? separar(v) : v || undefined;
         }
+        delete s.revisao; // o professor revisou este slide
         try {
           t.aula = (await patch(`aulas/${t.aula.id}`, { slides: deck })).aula;
           j.fechar();
