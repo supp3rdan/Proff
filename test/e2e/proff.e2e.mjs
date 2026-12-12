@@ -43,9 +43,10 @@ async function esperarServidor(url, tentativas = 100) {
 
 /** Página nova com CDNs bloqueadas e coleta de erros de JavaScript. */
 async function novaPagina(contexto) {
+  // no contexto (e não só na página): vale também para abas abertas pelo app, como a do "Apresentar"
+  await contexto.route(/cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/, (r) => r.fulfill({ status: 200, body: '', contentType: 'text/javascript' }));
   const p = await contexto.newPage();
   p.on('pageerror', (e) => errosDaPagina.push(`${p.url()}: ${e.message}`));
-  await p.route(/cdn\.jsdelivr\.net|unpkg\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/, (r) => r.fulfill({ status: 200, body: '', contentType: 'text/javascript' }));
   return p;
 }
 
@@ -135,6 +136,24 @@ test('Fundamental (História 7º): plano, slides, avaliação, gabarito, correç
   const capa = p.locator('.miniatura-capa').first();
   assert.equal(await capa.locator('.capa-rotulo').textContent(), 'História');
   assert.equal(await capa.locator('.capa-pi').count(), 0, 'π só em Matemática');
+
+  // modo Apresentar: um slide por vez, fundo escuro na capa, navegação e contador (sem Reveal/CDN)
+  const [apresentacao] = await Promise.all([p.context().waitForEvent('page'), p.getByRole('button', { name: /Apresentar/ }).click()]);
+  apresentacao.on('pageerror', (e) => errosDaPagina.push(`apresentação: ${e.message}`));
+  await apresentacao.waitForSelector('.palco > section:not([hidden])');
+  const visiveis = () => apresentacao.locator('.palco > section:not([hidden])');
+  assert.equal(await visiveis().count(), 1, 'um slide por vez');
+  assert.match(await apresentacao.locator('#contador').textContent(), /^1 \/ \d+$/);
+  const capaFundo = await visiveis().evaluate((s) => getComputedStyle(s).backgroundColor);
+  const capaTitulo = await visiveis().locator('h1').evaluate((h) => getComputedStyle(h).color);
+  assert.equal(capaFundo, 'rgb(31, 78, 121)', 'capa com fundo azul-escuro');
+  assert.equal(capaTitulo, 'rgb(255, 255, 255)', 'título branco legível');
+  await apresentacao.keyboard.press('ArrowRight');
+  assert.match(await apresentacao.locator('#contador').textContent(), /^2 \//);
+  assert.equal(await visiveis().evaluate((s) => getComputedStyle(s).backgroundColor), 'rgb(22, 58, 92)', 'divisor de seção com fundo escuro');
+  await apresentacao.getByRole('button', { name: 'Slide anterior' }).click();
+  assert.match(await apresentacao.locator('#contador').textContent(), /^1 \//);
+  await apresentacao.close();
 
   await gerarParte(p, 'Avaliação', 'Gerar avaliação', 'Gerar outra avaliação');
   await aba(p, 'Gabarito').click();

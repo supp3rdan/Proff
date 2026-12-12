@@ -1014,3 +1014,48 @@ test('Redação: a instrução do ENEM entra só com as partes que faltam (sem d
   // enunciado vazio: recebe a instrução inteira
   assert.equal(instrucaoQueFalta('').split('. ').length >= 6, true);
 });
+
+test('modo Apresentar: navegação, posição no endereço, teclas, deslize e escala do palco', async () => {
+  const a = await import('../public/core/apresentacao.js');
+  assert.equal(a.indiceDoHash('#5', 17), 4);
+  assert.equal(a.indiceDoHash('#/5', 17), 4, 'aceita o formato antigo do Reveal (#/5)');
+  assert.equal(a.indiceDoHash('#99', 17), 16, 'passou do fim: último');
+  assert.equal(a.indiceDoHash('', 17), 0);
+  assert.equal(a.indiceDoHash('#abc', 17), 0);
+  assert.equal(a.indiceDoHash('#0', 17), 0);
+  assert.equal(a.hashDoIndice(4), '#5');
+  assert.equal(a.navegar(0, 17, 'anterior'), 0, 'não passa do começo');
+  assert.equal(a.navegar(16, 17, 'proximo'), 16, 'não passa do fim');
+  assert.equal(a.navegar(3, 17, 'proximo'), 4);
+  assert.equal(a.navegar(3, 17, 'ultimo'), 16);
+  assert.equal(a.navegar(3, 17, 'primeiro'), 0);
+  assert.equal(a.navegar(0, 0, 'proximo'), 0, 'sem slides');
+  assert.equal(a.acaoDaTecla('ArrowRight'), 'proximo');
+  assert.equal(a.acaoDaTecla(' '), 'proximo');
+  assert.equal(a.acaoDaTecla('PageUp'), 'anterior');
+  assert.equal(a.acaoDaTecla('s'), 'anotacoes');
+  assert.equal(a.acaoDaTecla('F'), 'tela-cheia');
+  assert.equal(a.acaoDaTecla('x'), null);
+  assert.equal(a.contador(2, 17), '3 / 17');
+  assert.equal(a.contador(0, 0), '0 / 0');
+  assert.equal(a.acaoDoDeslize(-120, 10), 'proximo');
+  assert.equal(a.acaoDoDeslize(120, 10), 'anterior');
+  assert.equal(a.acaoDoDeslize(30, 0), null, 'toque curto não muda de slide');
+  assert.equal(a.acaoDoDeslize(80, 200), null, 'rolagem vertical não muda de slide');
+  assert.equal(a.escalaDoPalco(1280, 720), 1);
+  assert.equal(a.escalaDoPalco(640, 720), 0.5, 'limitado pela largura');
+  assert.equal(a.escalaDoPalco(1920, 360), 0.5, 'limitado pela altura');
+  assert.equal(a.escalaDoPalco(0, 0), 1);
+});
+
+test('slides.html não depende do Reveal.js nem de CDN para apresentar', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/slides.html', import.meta.url), 'utf8');
+  assert.ok(!/reveal/i.test(html.replace(/sem Reveal\.js/g, '')), 'sem Reveal');
+  assert.match(html, /core\/apresentacao\.js\?v=__VERSAO__/);
+  for (const id of ['anterior', 'proximo', 'contador', 'sair', 'botao-anotacoes']) assert.match(html, new RegExp(`id="${id}"`));
+  const css = await readFile(new URL('../public/slides.css', import.meta.url), 'utf8');
+  assert.match(css, /section\.slide-capa \{ background: var\(--azul\)/, 'fundo escuro da capa vem do CSS');
+  assert.match(css, /section\.slide-secao \{ background: #163a5c/);
+  assert.ok(!/--suave: #5b6876/.test(css), 'cinza com contraste abaixo de 7:1 trocado');
+});

@@ -5,49 +5,118 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proff · Apresentação</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/white.css">
+  <!-- KaTeX é opcional (só desenha fórmulas): sem ele, a apresentação funciona do mesmo jeito -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <link rel="stylesheet" href="slides.css?v=__VERSAO__">
-  <script defer src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
-<body>
-  <div class="reveal">
-    <div class="slides" id="slides"></div>
-  </div>
+<body class="apresentacao">
+  <main class="area-palco" aria-roledescription="apresentação" aria-label="Apresentação de slides">
+    <div class="palco" id="slides" aria-live="polite"></div>
+  </main>
+  <aside class="anotacoes" id="anotacoes" aria-label="Anotações do professor" hidden></aside>
+  <nav class="controles" aria-label="Controles da apresentação">
+    <button type="button" id="anterior" aria-label="Slide anterior" title="Slide anterior (←)">◀ <span>Anterior</span></button>
+    <span class="contador" id="contador" aria-live="polite">0 / 0</span>
+    <button type="button" id="proximo" aria-label="Próximo slide" title="Próximo slide (→ ou espaço)"><span>Próximo</span> ▶</button>
+    <button type="button" id="botao-anotacoes" aria-pressed="false" title="Anotações do professor (S)">Anotações</button>
+    <button type="button" id="tela-cheia" title="Tela cheia (F)">Tela cheia</button>
+    <button type="button" id="sair" class="sair" title="Sair da apresentação">Sair</button>
+  </nav>
 
   <script type="module">
+    // Apresentador próprio (sem Reveal.js): a apresentação não depende de CDN para funcionar em sala.
     import { montarSlide, renderizarMatematica, el } from './slides-render.js?v=__VERSAO__';
     import { lerSlides } from './core/arquivos.js?v=__VERSAO__';
+    import { indiceDoHash, hashDoIndice, acaoDaTecla, navegar, escalaDoPalco, contador, acaoDoDeslize, LARGURA_SLIDE, ALTURA_SLIDE } from './core/apresentacao.js?v=__VERSAO__';
 
     // ?aula=<id>: os slides daquela aula (duas aulas abertas ao mesmo tempo não se misturam); sem isso, a última
     let dados = null;
     try { dados = lerSlides(localStorage, location.search); } catch { /* sem armazenamento */ }
 
-    const raiz = document.getElementById('slides');
-    if (dados?.slides?.slides?.length) {
-      document.title = `${dados.slides.titulo} · Proff`;
-      raiz.replaceChildren(...dados.slides.slides.map((s) => montarSlide(s)));
-    } else {
-      raiz.replaceChildren(el('section', {}, [
+    const palco = document.getElementById('slides');
+    const anotacoes = document.getElementById('anotacoes');
+    const $ = (id) => document.getElementById(id);
+    const lista = dados?.slides?.slides || [];
+    const secoes = lista.length
+      ? lista.map((s) => montarSlide(s, { fragmentos: false }))
+      : [el('section', { classe: 'slide slide-conteudo' }, [
         el('h2', { texto: 'Nenhuma apresentação encontrada' }),
-        el('p', { texto: 'Gere uma aula na página inicial do Proff e clique em "Apresentar".' }),
-      ]));
-    }
+        el('p', { texto: 'Abra uma aula no Proff, vá na aba Slides e clique em "Apresentar".' }),
+      ])];
+    if (lista.length) document.title = `${dados.slides.titulo} · Proff`;
+    // as anotações ficam fora do slide (painel próprio, tecla S)
+    const notas = secoes.map((s) => { const a = s.querySelector('aside.notes'); a?.remove(); return a?.textContent || ''; });
+    secoes.forEach((s, i) => { s.hidden = true; s.setAttribute('aria-label', `Slide ${i + 1} de ${secoes.length}`); });
+    palco.replaceChildren(...secoes);
+    renderizarMatematica(palco);
+    // o KaTeX (opcional) chega depois: desenha as fórmulas quando carregar
+    window.addEventListener('load', () => renderizarMatematica(palco));
 
-    renderizarMatematica(raiz);
-    Reveal.initialize({
-      hash: true,
-      slideNumber: 'c/t',
-      transition: 'slide',
-      center: false,
-      width: 1280,
-      height: 720,
-      plugins: [RevealNotes],
+    let atual = indiceDoHash(location.hash, secoes.length);
+    function mostrar(indice, { gravar = true } = {}) {
+      secoes[atual].hidden = true;
+      atual = indice;
+      secoes[atual].hidden = false;
+      $('contador').textContent = contador(atual, secoes.length);
+      $('anterior').disabled = atual === 0;
+      $('proximo').disabled = atual === secoes.length - 1;
+      anotacoes.textContent = notas[atual] || 'Sem anotações neste slide.';
+      if (gravar) history.replaceState(null, '', `${location.pathname}${location.search}${hashDoIndice(atual)}`);
+    }
+    function agir(acao) {
+      if (!acao) return;
+      if (acao === 'anotacoes') {
+        anotacoes.hidden = !anotacoes.hidden;
+        $('botao-anotacoes').setAttribute('aria-pressed', String(!anotacoes.hidden));
+        return ajustar();
+      }
+      if (acao === 'tela-cheia') {
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else document.documentElement.requestFullscreen?.().catch(() => {});
+        return;
+      }
+      mostrar(navegar(atual, secoes.length, acao));
+    }
+    function ajustar() {
+      const area = document.querySelector('.area-palco').getBoundingClientRect();
+      const k = escalaDoPalco(area.width - 16, area.height - 16);
+      palco.style.transform = `translate(-50%, -50%) scale(${k})`;
+    }
+    palco.style.width = `${LARGURA_SLIDE}px`;
+    palco.style.height = `${ALTURA_SLIDE}px`;
+
+    $('anterior').addEventListener('click', () => agir('anterior'));
+    $('proximo').addEventListener('click', () => agir('proximo'));
+    $('botao-anotacoes').addEventListener('click', () => agir('anotacoes'));
+    $('tela-cheia').addEventListener('click', () => agir('tela-cheia'));
+    $('sair').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      window.close(); // a aba foi aberta pelo "Apresentar": fecha e volta à aula
+      setTimeout(() => { location.href = './#/aulas'; }, 150); // se o navegador não deixar fechar
     });
+    document.addEventListener('keydown', (e) => {
+      if (e.target.closest?.('button') && (e.key === ' ' || e.key === 'Enter')) return; // botão focado: ação do próprio botão
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const acao = acaoDaTecla(e.key);
+      if (acao) { e.preventDefault(); agir(acao); }
+    });
+    // clique no slide avança (como um passador); deslizar no celular
+    palco.addEventListener('click', (e) => { if (!e.target.closest('a')) agir('proximo'); });
+    let toque = null;
+    palco.addEventListener('touchstart', (e) => { toque = e.changedTouches[0]; }, { passive: true });
+    palco.addEventListener('touchend', (e) => {
+      if (!toque) return;
+      const fim = e.changedTouches[0];
+      agir(acaoDoDeslize(fim.clientX - toque.clientX, fim.clientY - toque.clientY));
+      toque = null;
+    });
+    window.addEventListener('resize', ajustar);
+    window.addEventListener('hashchange', () => mostrar(indiceDoHash(location.hash, secoes.length), { gravar: false }));
+    secoes[atual].hidden = false;
+    mostrar(atual);
+    ajustar();
   </script>
 </body>
 </html>
