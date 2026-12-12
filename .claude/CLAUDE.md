@@ -53,6 +53,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Geração/validação (`validarEntrada`, `entradaDaAula`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
 | Estrutura de seções da aula | `public/core/estrutura.js` |
 | Correção em lote (múltipla escolha, versões A/B), desempenho por habilidade (`q.habilidade` só do plano), sugestões de reforço, painel da turma | `public/core/correcao.js` |
+| Regras puras de UI testáveis: nome de arquivo seguro e slides por aula no localStorage (`arquivos.js`); requisição mais recente vale, campo só com espaços, erros do polling, estágio da tarefa (`assincrono.js`); número digitado, retorno do desafio, pares, chave do progresso, limites do gráfico (`jogos.js`, também embutido na página do aluno por `montar.js`: só `export function`) | `public/core/arquivos.js`, `public/core/assincrono.js`, `public/core/jogos.js` |
 | Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |
 | LaTeX sem `$` → delimitado | `public/core/latex.js` |
 | Provas A/B (embaralhamento por semente) | `public/core/versoes.js` |
@@ -124,6 +125,14 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | Coluna `sequencias.detalhes` ausente em banco antigo | migration nova não rodada | `ErroBancoDesatualizado` (503 com instrução); criação de sequência continua sem a coluna |
 | Limite diário virava às 21h de Manaus | `current_date` em UTC no `registrar_uso` | dia de `America/Manaus` (migration `20261212…` e `diaDeHoje`) |
 | `unterminated quoted string` ao colar a BNCC no SQL Editor | colagem de 268 KB cortada pelo navegador (~32 mil caracteres) | rodar as partes de `supabase/bncc-em-partes/`; migration grande nova → gerar também em partes |
+| Capa dos slides/.pptx dizia "MATEMÁTICA … ENSINO MÉDIO" e `π` em toda matéria | texto e símbolo fixos | `rotuloDaCapa`, `ehMatematica` (catalogo.js); `capa.materia` |
+| Correção em lote apagava o texto colado quando havia linhas erradas | `desenharAba()` reescrevia a caixa com as respostas salvas | `t.rascunhoCorrecao` + `textoDaCaixaDeCorrecao` |
+| Clique duplo criava aula/turma/versões em dobro | botão assíncrono sem trava | `ocupado('Salvando…', fn)` / `executarNoBotao` (ui.js); sem texto de carregando quando o rótulo muda sozinho (curtir) |
+| Habilidades da BNCC de outra matéria apareciam depois de trocar a escolha rápido | respostas fora de ordem | `criarContadorDeRequisicoes` (só a última vale; também na busca de aulas) |
+| Toast de erro a cada 3 s com a rede fora; polling não parava com 401/404 | `acompanharTarefa` avisava em todo erro | `criarControleDeErros` (1 aviso por queda; para em 401/404); `api()` põe `erro.status` |
+| Esc deixava listener e `confirmar()`/`perguntar()` pendurados; Esc fechava todos os modais | listener por janela; promessa só resolvia pelos botões | pilha `criarPilha`, `aoFechar` (resolva a promessa ANTES de `j.fechar()`) |
+| Desafio com campo vazio valia 0; clique sem resposta não dizia nada | `Number('')` é 0 | `lerNumeroDigitado` + `mensagemDeEntradaInvalida`; ponto só no acerto de primeira, dito na tela |
+| Aulas de mesmo título e dia dividiam o progresso do aluno | chave `título:data` | `chaveDoProgresso` usa o link da aula |
 | Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
 
 **Armadilhas**

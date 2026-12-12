@@ -21,9 +21,11 @@
 
   <script type="module">
     import { montarSlide, renderizarMatematica, el } from './slides-render.js?v=__VERSAO__';
+    import { lerSlides } from './core/arquivos.js?v=__VERSAO__';
 
+    // ?aula=<id>: os slides daquela aula (duas aulas abertas ao mesmo tempo não se misturam); sem isso, a última
     let dados = null;
-    try { dados = JSON.parse(localStorage.getItem('proff:ultima')); } catch { /* sem armazenamento */ }
+    try { dados = lerSlides(localStorage, location.search); } catch { /* sem armazenamento */ }
 
     const raiz = document.getElementById('slides');
     if (dados?.slides?.slides?.length) {

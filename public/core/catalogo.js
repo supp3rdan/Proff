@@ -21,6 +21,12 @@ export function etapaDaSerie(serie) {
 }
 
 /** "7º ano" / "1ª série"; com longo: "7º ano do Ensino Fundamental" / "1ª série do Ensino Médio". */
+/** Aula de Matemática? (matéria ausente = aula antiga, que era de Matemática). Só ela leva o símbolo π na capa. */
+export const ehMatematica = (materia) => !materia || materia === MATERIA_PADRAO;
+
+/** Texto da capa dos slides: "HISTÓRIA · 7º ANO DO ENSINO FUNDAMENTAL" (matéria e série reais). */
+export const rotuloDaCapa = ({ materia, serie }) => `${nomeMateria(materia || MATERIA_PADRAO, etapaDaSerie(serie))} · ${rotuloSerie(serie, { longo: true })}`.toUpperCase();
+
 export function rotuloSerie(serie, { longo = false } = {}) {
   const n = Number(serie);
   const etapa = etapaDaSerie(n);

@@ -4,12 +4,13 @@
 import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
-  el, substituir, botao, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
+  el, substituir, botao, ocupado, executarNoBotao, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
   renderizarMatematica, carregando, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
   montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
+import { criarContadorDeRequisicoes, estagioDaTarefa, preenchido as temTexto } from '../../core/assincrono.js?v=__VERSAO__';
 import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
 import {
   ETAPAS, etapaPorId, etapaDaSerie, rotuloSerie, nomeMateria, materiaNaEtapa, parteDisponivel, partesEmPreparo, MATERIA_PADRAO,
@@ -64,6 +65,7 @@ function escolhaDeHabilidades(iniciais = []) {
   const resumo = el('p', { classe: 'dica', 'aria-live': 'polite' });
   const fonte = el('small', { classe: 'dica' });
   let habilidades = [];
+  const requisicoes = criarContadorDeRequisicoes(); // trocar de matéria/série rápido: só a última resposta vale
 
   function atualizarResumo() {
     resumo.textContent = marcadas.size
@@ -89,16 +91,18 @@ function escolhaDeHabilidades(iniciais = []) {
   filtro.addEventListener('input', desenhar);
 
   async function carregar(materia, serie) {
+    const id = requisicoes.proxima();
     substituir(lista, carregando('Carregando habilidades da BNCC…'));
     try {
       const r = await habilidadesBncc(materia, serie);
+      if (!requisicoes.vigente(id)) return; // resposta de uma escolha anterior: ignora
       habilidades = r.habilidades;
       const validos = new Set(habilidades.map((h) => h.codigo));
       for (const c of [...marcadas]) if (!validos.has(c)) marcadas.delete(c);
       fonte.textContent = `Texto oficial: ${r.fonte.documento}, ${r.fonte.orgao}.`;
       desenhar();
     } catch (erro) {
-      mostrarErro(lista, erro);
+      if (requisicoes.vigente(id)) mostrarErro(lista, erro);
     }
   }
 
@@ -182,22 +186,21 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
     emPreparo,
     el('div', { classe: 'campo-inteiro' }, enviar),
   ]);
-  form.addEventListener('submit', async (e) => {
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    enviar.disabled = true;
-    enviar.textContent = 'Criando…';
-    try {
-      const { aula } = await post('aulas', {
-        etapa: etapa.value, serie: serie.value, materia: materia.value, habilidades: habilidades.valores(),
-        assunto: assunto.value, nivel: nivel.value, turma_id: turma.value || null, bimestre: bimestre.value || null,
-        observacoes: observacoes.value, sequencia_id: preenchido.sequencia_id || null, ordem: preenchido.ordem || null,
-      });
-      ctx.navegar(`#/aula/${aula.id}`);
-    } catch (erro) {
-      aviso(erro.message, 'erro');
-      enviar.disabled = false;
-      enviar.textContent = 'Gerar plano de aula';
-    }
+    if (!temTexto(assunto.value)) { aviso('Informe o assunto da aula.', 'erro'); assunto.focus(); return; }
+    return executarNoBotao(enviar, 'Criando…', async () => {
+      try {
+        const { aula } = await post('aulas', {
+          etapa: etapa.value, serie: serie.value, materia: materia.value, habilidades: habilidades.valores(),
+          assunto: assunto.value.trim(), nivel: nivel.value, turma_id: turma.value || null, bimestre: bimestre.value || null,
+          observacoes: observacoes.value.trim(), sequencia_id: preenchido.sequencia_id || null, ordem: preenchido.ordem || null,
+        });
+        ctx.navegar(`#/aula/${aula.id}`);
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    });
   });
   substituir(alvo, form);
 }
@@ -219,7 +222,9 @@ export async function telaAulas(alvo) {
   const busca = el('input', { type: 'search', placeholder: 'Buscar por assunto ou título' });
   const lista = el('div', { classe: 'grade-cartoes' });
 
+  const requisicoes = criarContadorDeRequisicoes(); // digitar rápido na busca: só a última resposta vale
   async function carregar() {
+    const id = requisicoes.proxima();
     substituir(lista, carregando());
     const q = new URLSearchParams();
     if (turma.value) q.set('turma', turma.value);
@@ -228,10 +233,11 @@ export async function telaAulas(alvo) {
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
       const { aulas } = await get(`aulas?${q}`);
+      if (!requisicoes.vigente(id)) return;
       if (!aulas.length) return substituir(lista, vazio('Nenhuma aula encontrada. Crie a primeira em "Nova aula".'));
       substituir(lista, ...aulas.map((a) => cartaoAula(a)));
     } catch (erro) {
-      mostrarErro(lista, erro);
+      if (requisicoes.vigente(id)) mostrarErro(lista, erro);
     }
   }
   let espera;
@@ -293,19 +299,22 @@ export async function telaTurmas(alvo) {
     el('fieldset', { classe: 'campo campo-inteiro' }, [el('legend', { texto: 'Matérias que você dá nesta turma (opcional)' }), materias]),
     el('button', { type: 'submit', classe: 'botao botao-primario', texto: 'Cadastrar turma' }),
   ]);
-  form.addEventListener('submit', async (e) => {
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    try {
-      await post('turmas', {
-        nome: nome.value, etapa: etapaDaSerie(serie.value), serie: serie.value, ano_letivo: ano.value,
-        materias: [...materias.querySelectorAll('input:checked')].map((c) => c.value),
-      });
-      nome.value = '';
-      aviso('Turma cadastrada.');
-      carregar();
-    } catch (erro) {
-      aviso(erro.message, 'erro');
-    }
+    if (!temTexto(nome.value)) { aviso('Informe o nome da turma.', 'erro'); nome.focus(); return; }
+    return executarNoBotao(form.querySelector('button[type=submit]'), 'Cadastrando…', async () => {
+      try {
+        await post('turmas', {
+          nome: nome.value.trim(), etapa: etapaDaSerie(serie.value), serie: serie.value, ano_letivo: ano.value,
+          materias: [...materias.querySelectorAll('input:checked')].map((c) => c.value),
+        });
+        nome.value = '';
+        aviso('Turma cadastrada.');
+        carregar();
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    });
   });
   substituir(alvo, el('h1', { texto: 'Turmas' }), form, lista);
   carregar();
@@ -425,17 +434,21 @@ export async function telaBimestre(alvo) {
     conteudos.placeholder = anual ? 'Ex.: todos os conteúdos do ano, separados por ponto e vírgula' : 'Ex.: Grandes navegações; Renascimento; Reformas religiosas';
   };
   periodo.addEventListener('change', ajustarPeriodo);
-  form.addEventListener('submit', async (e) => {
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    try {
-      const { sequencia } = await post('sequencias', {
-        etapa: etapaDaSerie(serie.value), serie: serie.value, materia: materia.value, turma_id: turma.value || null,
-        ...(periodo.value === 'anual' ? { abrangencia: 'anual' } : { bimestre: bimestre.value || null, quantidade: quantidade.value }), conteudos: conteudos.value,
-      });
-      location.hash = `#/sequencia/${sequencia.id}`;
-    } catch (erro) {
-      aviso(erro.message, 'erro');
-    }
+    if (!temTexto(conteudos.value)) { aviso('Informe os conteúdos do período.', 'erro'); conteudos.focus(); return; }
+    const anual = periodo.value === 'anual';
+    return executarNoBotao(enviar, anual ? 'Planejando o ano…' : 'Planejando…', async () => {
+      try {
+        const { sequencia } = await post('sequencias', {
+          etapa: etapaDaSerie(serie.value), serie: serie.value, materia: materia.value, turma_id: turma.value || null,
+          ...(anual ? { abrangencia: 'anual' } : { bimestre: bimestre.value || null, quantidade: quantidade.value }), conteudos: conteudos.value.trim(),
+        });
+        location.hash = `#/sequencia/${sequencia.id}`;
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    });
   });
   substituir(alvo, el('h1', { texto: 'Planejar o bimestre ou o ano' }), form, el('h2', { texto: 'Planejamentos salvos' }), lista);
   carregar();
@@ -532,9 +545,18 @@ function secaoPlanejamento(p) {
 export async function telaSequencia(alvo, seqId, ctx) {
   substituir(alvo, carregando());
   let parar = null;
-  function seguir(tarefaId) {
+  /** Acompanha a tarefa e redesenha a tela a cada mudança de ESTÁGIO (ex.: sequência pronta → planejamento detalhado), não só no fim. */
+  function seguir(tarefaId, inicial = null) {
+    let estagio = inicial ? estagioDaTarefa(inicial) : '';
     parar = acompanharTarefa(tarefaId, (t) => {
-      if (!['pronta', 'erro'].includes(t.status)) return;
+      const fim = ['pronta', 'erro'].includes(t.status);
+      if (!fim) {
+        const novo = estagioDaTarefa(t);
+        if (novo === estagio) return;
+        estagio = novo;
+        desenhar();
+        return;
+      }
       parar = null;
       const falha = t.etapas?.find((e) => e.situacao === 'erro');
       if (falha) aviso(`${falha.rotulo}: ${falha.detalhe || 'não foi possível gerar.'}`, 'erro');
@@ -547,7 +569,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
       const ativa = tarefas.find((t) => ['pendente', 'rodando'].includes(t.status));
       if (ehAnual(s)) {
         desenharAnual(s, ativa);
-        if (ativa && !parar) seguir(ativa.id);
+        if (ativa && !parar) seguir(ativa.id, ativa);
         return;
       }
       const p = s.detalhes?.planejamento;
@@ -559,7 +581,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
           const { tarefa } = await post(`sequencias/${s.id}/detalhar`);
           parar?.();
           parar = null;
-          seguir(tarefa.id);
+          seguir(tarefa.id, tarefa);
           desenhar();
         } catch (erro) {
           aviso(erro.message, 'erro');
@@ -580,8 +602,8 @@ export async function telaSequencia(alvo, seqId, ctx) {
         !ativa && s.itens.length ? el('div', { classe: 'acoes acoes-esquerda' }, [
           p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
           p
-            ? botao('Refazer o planejamento detalhado', detalhar, 'botao')
-            : botao('Gerar planejamento detalhado', detalhar, 'botao botao-primario'),
+            ? botao('Refazer o planejamento detalhado', ocupado('Iniciando…', detalhar), 'botao')
+            : botao('Gerar planejamento detalhado', ocupado('Iniciando…', detalhar), 'botao botao-primario'),
         ]) : null,
         p ? secaoPlanejamento(p) : null,
         s.itens.length ? el('h2', { texto: 'Sequência de aulas' }) : null,
@@ -597,7 +619,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
             }), 'botao botao-primario'),
         ]))),
       );
-      if (ativa && !parar) seguir(ativa.id);
+      if (ativa && !parar) seguir(ativa.id, ativa);
       renderizarMatematica(alvo);
     } catch (erro) {
       mostrarErro(alvo, erro);
@@ -615,7 +637,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
         const { tarefa } = await post(`sequencias/${s.id}/detalhar`);
         parar?.();
         parar = null;
-        seguir(tarefa.id);
+        seguir(tarefa.id, tarefa);
         desenhar();
       } catch (erro) {
         aviso(erro.message, 'erro');
@@ -645,7 +667,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
       !ativa && !p ? el('p', { classe: 'erro', texto: 'O planejamento anual não ficou pronto.' }) : null,
       !ativa ? el('div', { classe: 'acoes acoes-esquerda' }, [
         p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
-        botao(p ? 'Refazer o planejamento anual' : 'Tentar novamente', refazer, p ? 'botao' : 'botao botao-primario'),
+        botao(p ? 'Refazer o planejamento anual' : 'Tentar novamente', ocupado('Iniciando…', refazer), p ? 'botao' : 'botao botao-primario'),
       ]) : null,
       p ? el('section', { classe: 'planejamento', 'aria-label': 'Planejamento anual' }, [
         p.ementa ? el('p', { classe: 'ementa' }, [el('strong', { texto: 'Ementa: ' }), p.ementa]) : null,
@@ -655,7 +677,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
             el('h2', { texto: `${b.bimestre}º bimestre` }),
             criados[b.bimestre]
               ? el('a', { classe: 'botao', href: `#/sequencia/${criados[b.bimestre]}`, texto: 'Abrir o bimestre' })
-              : botao('Detalhar este bimestre', () => detalharBimestre(b.bimestre), 'botao botao-primario'),
+              : botao('Detalhar este bimestre', ocupado('Criando…', () => detalharBimestre(b.bimestre)), 'botao botao-primario'),
           ]),
           el('div', { classe: 'grade-planejamento' }, [
             bloco('Habilidades (BNCC)', b.habilidades.length
@@ -756,7 +778,8 @@ export async function telaComunidade(alvo, ctx) {
       const { aulas } = await get(`comunidade?${q}`);
       if (!aulas.length) return substituir(lista, vazio('Nenhuma aula compartilhada ainda. Compartilhe as suas na aba "Aula interativa" de cada aula.'));
       substituir(lista, ...aulas.map((a) => {
-        const curtir = botao(`${a.curtida ? '❤️' : '🤍'} ${a.curtidas}`, async () => {
+        // sem texto de "carregando": o rótulo do coração muda sozinho quando a resposta chega
+        const curtir = botao(`${a.curtida ? '❤️' : '🤍'} ${a.curtidas}`, ocupado('', async () => {
           try {
             const { curtida } = await post(`comunidade/${a.id}/curtir`);
             a.curtida = curtida;
@@ -765,7 +788,7 @@ export async function telaComunidade(alvo, ctx) {
           } catch (erro) {
             aviso(erro.message, 'erro');
           }
-        }, 'botao botao-pequeno');
+        }), 'botao botao-pequeno');
         return el('div', { classe: 'cartao cartao-aula' }, [
           el('div', { classe: 'cartao-aula-topo' }, [el('span', { classe: 'meta', texto: rotuloAula(a) }), el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) })]),
           el('h2', { texto: a.titulo || a.assunto }),
@@ -774,7 +797,7 @@ export async function telaComunidade(alvo, ctx) {
           el('div', { classe: 'acoes acoes-esquerda' }, [
             curtir,
             a.publica && a.slug ? el('a', { classe: 'botao botao-pequeno', href: `/a/${a.slug}`, target: '_blank', rel: 'noopener', texto: 'Ver aula interativa' }) : null,
-            a.minha ? el('a', { classe: 'botao botao-pequeno', href: `#/aula/${a.id}`, texto: 'É sua: abrir' }) : botao('Usar esta aula', async () => {
+            a.minha ? el('a', { classe: 'botao botao-pequeno', href: `#/aula/${a.id}`, texto: 'É sua: abrir' }) : botao('Usar esta aula', ocupado('Copiando…', async () => {
               try {
                 const { aula } = await post(`comunidade/${a.id}/usar`);
                 aviso('Aula copiada para a sua biblioteca.');
@@ -782,7 +805,7 @@ export async function telaComunidade(alvo, ctx) {
               } catch (erro) {
                 aviso(erro.message, 'erro');
               }
-            }, 'botao botao-pequeno botao-primario'),
+            }), 'botao botao-pequeno botao-primario'),
           ]),
         ]);
       }));

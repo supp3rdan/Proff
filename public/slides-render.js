@@ -3,6 +3,7 @@
 // Todo texto entra via textContent (nunca innerHTML) para evitar HTML injetado.
 
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
+import { ehMatematica } from './core/catalogo.js?v=__VERSAO__';
 import { delimitarLatex } from './core/latex.js?v=__VERSAO__';
 
 const nomeDaSecao = (slide) => slide.secaoTitulo || SECOES.find((s) => s.id === slide.secao)?.titulo;
@@ -51,7 +52,8 @@ export function montarSlide(slide, { fragmentos = true } = {}) {
         el('span', { classe: 'capa-rotulo', texto: slide.rotulo || 'Matemática' }),
         el('h1', { texto: slide.titulo }),
         el('p', { classe: 'subtitulo', texto: slide.subtitulo }),
-        el('span', { classe: 'capa-pi', 'aria-hidden': 'true', texto: 'π' })
+        // o π é de Matemática (capas antigas, sem `materia`, eram todas de Matemática)
+        ehMatematica(slide.materia) ? el('span', { classe: 'capa-pi', 'aria-hidden': 'true', texto: 'π' }) : null
       );
       break;
 

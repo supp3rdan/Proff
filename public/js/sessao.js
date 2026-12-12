@@ -3,6 +3,7 @@
 
 import { get, post, definirToken, quandoDeslogar } from './api.js?v=__VERSAO__';
 import { el, $, substituir, campo, botao, aviso, janela } from './ui.js?v=__VERSAO__';
+import { criarControleDeErros } from '../core/assincrono.js?v=__VERSAO__';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const CHAVE_DEMO = 'proff:sessao-demo';
@@ -207,12 +208,22 @@ export function acompanharTarefa(tarefaId, aoAtualizar) {
     aoAtualizar(t);
     if (['pronta', 'erro'].includes(t.status)) parar();
   };
+  const erros = criarControleDeErros();
+  let consultando = false; // uma consulta por vez: resposta lenta não empilha pedidos
   const consultar = async () => {
-    if (parado) return;
+    if (parado || consultando) return;
+    consultando = true;
     try {
-      entregar((await get(`tarefas/${tarefaId}`)).tarefa);
+      const { tarefa } = await get(`tarefas/${tarefaId}`);
+      if (erros.sucesso().voltou) aviso('Conexão restabelecida. Seguindo com a geração.');
+      entregar(tarefa);
     } catch (erro) {
-      aviso(erro.message, 'erro');
+      // um aviso por queda (não a cada 3 s); sessão expirada ou tarefa inexistente encerram o acompanhamento
+      const { avisar, parar: encerrar } = erros.falha(erro);
+      if (avisar) aviso(encerrar ? erro.message : `Sem resposta do servidor (${erro.message}). Vou tentar de novo sozinho.`, 'erro');
+      if (encerrar) parar();
+    } finally {
+      consultando = false;
     }
   };
   const intervalo = setInterval(consultar, 3000);

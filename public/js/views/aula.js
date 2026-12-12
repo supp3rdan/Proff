@@ -4,11 +4,13 @@
 import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
-  el, $, substituir, botao, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
+  el, $, substituir, botao, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
   renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
-import { resumoDaCorrecao, corrigirLote, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
+import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
+import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
+import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
 import { secoesDaMateria } from '../../core/estrutura.js?v=__VERSAO__';
@@ -135,7 +137,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       ]))),
       tarefa.status === 'erro' ? el('p', { classe: 'erro', texto: tarefa.erro || 'Algumas etapas falharam.' }) : null,
       // as partes prontas ficam; tentar de novo gera só o que falhou (com outro provedor de IA, se o primeiro estiver fora)
-      tarefa.status === 'erro' && !ativa(tarefa.tipo) ? botao('Tentar novamente', () => { tarefa._recente = false; gerar(tarefa.tipo); }, 'botao botao-primario') : null,
+      tarefa.status === 'erro' && !ativa(tarefa.tipo) ? botao('Tentar novamente', ocupado('Iniciando…', () => { tarefa._recente = false; return gerar(tarefa.tipo); }), 'botao botao-primario') : null,
     ])));
   }
 
@@ -252,7 +254,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   function abaPlano() {
     const p = estado().plano;
     if (!p) {
-      conteudo.append(ativa('plano') ? vazio('O plano está sendo gerado…') : el('div', {}, [vazio('O plano ainda não foi gerado.'), botao('Gerar plano de aula', () => gerar('plano'), 'botao botao-primario')]));
+      conteudo.append(ativa('plano') ? vazio('O plano está sendo gerado…') : el('div', {}, [vazio('O plano ainda não foi gerado.'), botao('Gerar plano de aula', ocupado('Iniciando…', () => gerar('plano')), 'botao botao-primario')]));
       return;
     }
     const habilidades = p.habilidades_bncc?.length
@@ -275,7 +277,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         botao('✏️ Editar plano', editarPlano),
         botao('Imprimir / PDF', () => imprimir('plano')),
         botaoCabecalho(),
-        ativa('plano') ? null : botao('Gerar outro plano', () => gerar('plano', true)),
+        ativa('plano') ? null : botao('Gerar outro plano', ocupado('Iniciando…', () => gerar('plano', true))),
       ),
       ...(p.avisos || []).map((a) => el('p', { classe: 'aviso aviso-atencao', texto: `Atenção: ${a}` })),
       conferir ? el('p', { classe: 'aviso aviso-atencao', texto: 'Há trechos marcados com [CONFERIR]: a IA não teve certeza da informação. Confira antes de usar.' }) : null,
@@ -332,7 +334,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Avaliação', c.avaliacao), campo('Tarefa de casa', c.tarefa), campo('Adaptações', c.adaptacoes),
     ], {
       larga: true,
-      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', async () => {
+      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         const plano = {
           ...p, titulo: c.titulo.value.trim(), duracao: c.duracao.value.trim(), objetivos: separar(c.objetivos.value),
@@ -348,7 +350,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         } catch (erro) {
           aviso(erro.message, 'erro');
         }
-      }, 'botao botao-primario')],
+      }), 'botao botao-primario')],
     });
   }
 
@@ -361,7 +363,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const gerando = ativa('slides');
     const textoGerar = deck ? 'Gerar slides de novo' : feitas ? `Gerar partes que faltam (${SECOES.length - feitas})` : 'Gerar slides';
     conteudo.append(barraAcoes(
-      e.plano && !gerando ? botao(textoGerar, () => gerar('slides', Boolean(deck)), deck ? 'botao' : 'botao botao-primario') : null,
+      e.plano && !gerando ? botao(textoGerar, ocupado('Iniciando…', () => gerar('slides', Boolean(deck))), deck ? 'botao' : 'botao botao-primario') : null,
       deck ? botao('▶ Apresentar', apresentar, 'botao botao-primario') : null,
       deck ? botao('Baixar .pptx', () => exportarPptx(deck, entrada()).catch((erro) => aviso(erro.message, 'erro'))) : null,
     ));
@@ -381,7 +383,7 @@ export async function telaAula(alvo, aulaId, ctx) {
             el('div', { classe: 'acoes-slide' }, [
               el('strong', { texto: `${i + 1}` }),
               editavel ? botao('✏️', () => editarSlide(i), 'botao-icone') : null,
-              ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? botao('🔄', () => refazerSlide(i), 'botao-icone') : null,
+              ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? botao('🔄', ocupado('⏳', () => refazerSlide(i)), 'botao-icone') : null,
             ]),
             el('span', { texto: s.notas || '' }),
           ]),
@@ -392,8 +394,8 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   function apresentar() {
-    try { localStorage.setItem('proff:ultima', JSON.stringify({ slides: estado().slides })); } catch { /* sem armazenamento */ }
-    window.open('slides.html', '_blank');
+    try { guardarSlides(localStorage, t.aula.id, estado().slides); } catch { /* sem armazenamento */ }
+    window.open(`slides.html?aula=${encodeURIComponent(t.aula.id)}`, '_blank');
   }
 
   function editarSlide(i) {
@@ -417,7 +419,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     corpo.push(el('p', { classe: 'dica', texto: 'Fórmulas no meio do texto: escreva entre cifrões, ex.: $x^2 + 1$.' }));
     const j = janela(`Editar slide ${i + 1}`, corpo, {
       larga: true,
-      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', async () => {
+      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         for (const [k, c] of Object.entries(campos)) {
           const v = c.value.trim();
@@ -431,7 +433,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         } catch (erro) {
           aviso(erro.message, 'erro');
         }
-      }, 'botao botao-primario')],
+      }), 'botao botao-primario')],
     });
   }
 
@@ -462,9 +464,9 @@ export async function telaAula(alvo, aulaId, ctx) {
     const gerando = ativa('prova');
     const iniciada = Object.keys(e.questoes || {}).length > 0;
     conteudo.append(barraAcoes(
-      e.plano && !gerando ? botao(prova ? 'Gerar outra avaliação' : iniciada ? 'Continuar a avaliação' : 'Gerar avaliação', () => gerar('prova', Boolean(prova)), prova ? 'botao' : 'botao botao-primario') : null,
-      e.plano ? botao('➕ Do banco de questões', adicionarDoBanco) : null,
-      prova ? botao('🔀 Versões A e B', criarVersoes) : null,
+      e.plano && !gerando ? botao(prova ? 'Gerar outra avaliação' : iniciada ? 'Continuar a avaliação' : 'Gerar avaliação', ocupado('Iniciando…', () => gerar('prova', Boolean(prova))), prova ? 'botao' : 'botao botao-primario') : null,
+      e.plano ? botao('➕ Do banco de questões', ocupado('Abrindo…', adicionarDoBanco)) : null,
+      prova ? botao('🔀 Versões A e B', ocupado('Criando…', criarVersoes)) : null,
       prova ? botao('Imprimir para os alunos', () => imprimir('prova')) : null,
       prova ? botaoCabecalho() : null,
     ));
@@ -486,7 +488,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao' }, [
           el('p', { texto: q.enunciado }),
           q.alternativas?.length ? el('ol', { classe: 'alternativas', type: 'A' }, q.alternativas.map((x) => el('li', { texto: x }))) : el('div', { classe: 'espaco-resposta' }),
-          original ? el('div', { classe: 'acoes-questao' }, [botao('✏️ Editar', () => editarQuestao(q.numero), 'botao botao-pequeno'), botao('🔄 Trocar', () => trocarQuestao(q.numero), 'botao botao-pequeno')]) : null,
+          original ? el('div', { classe: 'acoes-questao' }, [botao('✏️ Editar', () => editarQuestao(q.numero), 'botao botao-pequeno'), botao('🔄 Trocar', ocupado('Trocando…', () => trocarQuestao(q.numero)), 'botao botao-pequeno')]) : null,
         ]))),
       ]),
       avaliar('prova')
@@ -510,22 +512,24 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Resolução (um passo por linha)', resolucao),
     ], {
       larga: true,
-      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', async () => {
+      acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
-        Object.assign(q, {
-          enunciado: enunciado.value.trim(), resposta: resposta.value.trim(), resolucao: separar(resolucao.value),
-          ...(q.tipo === 'multipla' ? { alternativas: separar(alternativas.value) } : {}),
-          verificacao: { confere: true, editada: true },
-        });
+        // confere no navegador antes do PATCH: texto vazio, alternativas e letra da resposta
+        const { erros, questao } = validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: separar(alternativas.value) });
+        if (erros.length) return aviso(erros[0], 'erro');
+        // a edição muda o gabarito: versões A/B e a correção em lote já feitas deixam de valer (o servidor as apaga)
+        const perde = [estado().versoes && 'as versões A e B', estado().correcao && 'a correção em lote'].filter(Boolean);
+        if (perde.length && !(await confirmar(`Salvar esta edição apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Salvar e apagar'))) return;
+        Object.assign(q, { ...questao, resolucao: separar(resolucao.value), verificacao: { confere: true, editada: true } });
         try {
           t.aula = (await patch(`aulas/${t.aula.id}`, { prova })).aula;
           j.fechar();
-          aviso('Questão salva.');
+          aviso(perde.length ? `Questão salva. Foram apagadas: ${perde.join(' e ')}.` : 'Questão salva.');
           desenharAba();
         } catch (erro) {
           aviso(erro.message, 'erro');
         }
-      }, 'botao botao-primario')],
+      }), 'botao botao-primario')],
     });
   }
 
@@ -566,27 +570,35 @@ export async function telaAula(alvo, aulaId, ctx) {
     }
     if (!questoes.length) return aviso('Seu banco ainda não tem questões de outras aulas desta série.');
     const marcadas = new Set();
+    // "Adicionar" só vale com pelo menos uma questão marcada
+    const adicionar = botao('Adicionar', ocupado('Adicionando…', async () => {
+      try {
+        const { prova } = await post(`aulas/${t.aula.id}/questoes-do-banco`, { ids: [...marcadas] });
+        t.aula.estado.prova = prova;
+        t.aula.estado.versoes = null;
+        t.aula.estado.correcao = null;
+        j.fechar();
+        aviso('Questões adicionadas.');
+        desenharAba();
+      } catch (erro) {
+        aviso(erro.message, 'erro');
+      }
+    }), 'botao botao-primario');
+    function atualizarAdicionar() {
+      adicionar.disabled = marcadas.size === 0;
+      adicionar.title = marcadas.size ? '' : 'Marque ao menos uma questão';
+    }
+    atualizarAdicionar();
     const j = janela('Adicionar questões do banco', [
       el('p', { classe: 'dica', texto: `Questões de ${rotuloAula(t.aula)} das suas outras avaliações.` }),
       el('div', { classe: 'lista-banco' }, questoes.map((q) => {
         const caixa = el('input', { type: 'checkbox' });
-        caixa.addEventListener('change', () => (caixa.checked ? marcadas.add(q.id) : marcadas.delete(q.id)));
+        caixa.addEventListener('change', () => { if (caixa.checked) marcadas.add(q.id); else marcadas.delete(q.id); atualizarAdicionar(); });
         return el('label', { classe: 'item-banco' }, [caixa, el('span', {}, [el('small', { classe: 'meta', texto: `${q.assunto} · ${q.tipo === 'multipla' ? 'múltipla escolha' : 'discursiva'}${q.nivel ? ` · ${q.nivel}` : ''}` }), el('span', { texto: q.enunciado })])]);
       })),
     ], {
       larga: true,
-      acoes: [botao('Cancelar', () => j.fechar()), botao('Adicionar', async () => {
-        try {
-          const { prova } = await post(`aulas/${t.aula.id}/questoes-do-banco`, { ids: [...marcadas] });
-          t.aula.estado.prova = prova;
-          t.aula.estado.versoes = null;
-          j.fechar();
-          aviso('Questões adicionadas.');
-          desenharAba();
-        } catch (erro) {
-          aviso(erro.message, 'erro');
-        }
-      }, 'botao botao-primario')],
+      acoes: [botao('Cancelar', () => j.fechar()), adicionar],
     });
     renderizarMatematica(j.corpo);
   }
@@ -645,17 +657,18 @@ export async function telaAula(alvo, aulaId, ctx) {
     const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
     const exemplo = `Ana: ${multiplas.map(() => 'A').join(' ')}${e.versoes ? `\n12 (B): ${multiplas.map(() => 'C').join('')}` : ''}`;
     const caixa = el('textarea', { rows: '8', placeholder: exemplo, 'aria-describedby': 'ajuda-correcao' });
-    if (e.correcao?.alunos) caixa.value = e.correcao.alunos.map((a) => `${a.nome}${a.versao === 'B' ? ' (B)' : ''}: ${a.respostas.map((r) => r || '-').join(' ')}`).join('\n');
-    const errosLeitura = el('div');
+    // com linhas erradas na última tentativa, a caixa mantém o texto colado (o professor corrige ali mesmo)
+    caixa.value = textoDaCaixaDeCorrecao(e.correcao?.alunos, t.rascunhoCorrecao);
+    const errosDaTentativa = el('div', { id: 'erros-correcao' }, (t.rascunhoCorrecao?.erros || []).map((x) => el('p', { classe: 'erro', texto: x })));
 
     async function corrigir(texto) {
       try {
         const r = await post(`aulas/${t.aula.id}/correcao`, { texto });
         t.aula.estado = { ...t.aula.estado, correcao: r.correcao };
+        t.rascunhoCorrecao = r.erros?.length ? { texto, erros: r.erros } : null;
         desenharAba();
-        if (r.erros?.length) aviso(`${r.erros.length} linha(s) não foram lidas: confira abaixo.`, 'erro');
+        if (r.erros?.length) aviso(`${r.erros.length} linha(s) não foram lidas: confira abaixo. As outras foram corrigidas.`, 'erro');
         else aviso(r.correcao ? 'Correção salva.' : 'Correção apagada.');
-        if (r.erros?.length) substituir($('#erros-correcao') || errosLeitura, ...r.erros.map((x) => el('p', { classe: 'erro', texto: x })));
       } catch (erro) {
         aviso(erro.message, 'erro');
       }
@@ -665,7 +678,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       el('h2', { texto: 'Correção em lote' }),
       el('p', { id: 'ajuda-correcao', classe: 'dica', texto: `Uma linha por aluno: nome ou número de chamada, dois-pontos e as letras das ${multiplas.length} questões de múltipla escolha, na ordem da prova${e.versoes ? '. Para a versão B, escreva (B) depois do nome' : ''}. Use "-" para questão em branco. Não digite dados sensíveis dos alunos.` }),
       campo('Respostas da turma', caixa),
-      el('div', { id: 'erros-correcao' }),
+      errosDaTentativa,
       barraAcoes(
         botao('Corrigir', () => corrigir(caixa.value), 'botao botao-primario'),
         e.correcao ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção desta avaliação?', 'Apagar')) corrigir(''); }) : null,
@@ -728,7 +741,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const iniciada = Boolean(e.interativa && (Object.keys(e.interativa.secoes || {}).length || e.interativa.jogos));
     const gerando = ativa('interativa');
     conteudo.append(barraAcoes(
-      e.slides && !gerando ? botao(pronta ? 'Gerar de novo' : iniciada ? 'Gerar partes que faltam' : 'Gerar aula interativa', () => gerar('interativa', pronta), pronta ? 'botao' : 'botao botao-primario') : null,
+      e.slides && !gerando ? botao(pronta ? 'Gerar de novo' : iniciada ? 'Gerar partes que faltam' : 'Gerar aula interativa', ocupado('Iniciando…', () => gerar('interativa', pronta)), pronta ? 'botao' : 'botao botao-primario') : null,
       pronta ? botao('Abrir em nova aba', abrirInterativa, 'botao botao-primario') : null,
       pronta ? botao('Baixar .html', baixarInterativa) : null,
     ));
@@ -778,7 +791,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     alternarComunidade.addEventListener('change', () => publicar({ comunidade: alternarComunidade.checked }));
 
     const qr = el('canvas', { classe: 'qr', width: 220, height: 220, 'aria-label': 'QR Code do link da aula' });
-    if (a.publica && link) desenharQr(qr, link);
+    const qrPronto = a.publica && link ? desenharQr(qr, link) : Promise.resolve(false); // resolve true quando o QR foi desenhado
     const titulo = a.titulo || a.assunto;
     return el('div', { classe: 'compartilhar' }, [
       el('label', { classe: 'opcao' }, [alternarPublica, el('strong', { texto: 'Link para os alunos' }), el('span', { classe: 'dica', texto: ' (os alunos abrem no celular, sem login; os resultados dos jogos chegam para você)' })]),
@@ -789,7 +802,14 @@ export async function telaAula(alvo, aulaId, ctx) {
             botao('Copiar link', () => navigator.clipboard.writeText(link).then(() => aviso('Link copiado.'), () => aviso('Não foi possível copiar.', 'erro'))),
             el('a', { classe: 'botao', target: '_blank', rel: 'noopener', href: `https://classroom.google.com/share?url=${encodeURIComponent(link)}&title=${encodeURIComponent(titulo)}`, texto: 'Postar no Google Classroom' }),
             el('a', { classe: 'botao', target: '_blank', rel: 'noopener', href: `https://wa.me/?text=${encodeURIComponent(`${titulo}: ${link}`)}`, texto: 'Enviar no WhatsApp' }),
-            botao('Baixar QR Code', () => { const l = el('a', { href: qr.toDataURL('image/png'), download: `QR - ${titulo}.png` }); l.click(); }),
+            botao('Baixar QR Code', ocupado('Preparando…', async () => {
+              if (!(await qrPronto)) return aviso('O QR Code ainda não está pronto. Tente de novo em instantes.', 'erro');
+              // o link precisa estar no documento para o clique funcionar em todos os navegadores
+              const l = el('a', { href: qr.toDataURL('image/png'), download: nomeDeArquivoSeguro(`QR - ${titulo}`, 'png') });
+              document.body.append(l);
+              l.click();
+              l.remove();
+            })),
           ]),
         ]),
         qr,
@@ -819,8 +839,10 @@ export async function telaAula(alvo, aulaId, ctx) {
       ctx2.fillRect(0, 0, canvas.width, canvas.height);
       ctx2.fillStyle = '#1d2733';
       for (let l = 0; l < n; l++) for (let c = 0; c < n; c++) if (qr.isDark(l, c)) ctx2.fillRect((c + margem) * tam, (l + margem) * tam, Math.ceil(tam), Math.ceil(tam));
+      return true;
     } catch (erro) {
       aviso(erro.message, 'erro');
+      return false;
     }
   }
 
@@ -873,7 +895,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Série', serie, 'Habilidades da BNCC que não existem na nova série são retiradas.'),
       campo('Turma', turma),
     ], {
-      acoes: [botao('Cancelar', () => j.fechar()), botao('Criar', async () => {
+      acoes: [botao('Cancelar', () => j.fechar()), botao('Criar', ocupado('Criando…', async () => {
         try {
           const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: nivel.value === 'copia' ? t.aula.nivel : nivel.value, serie: serie.value, turma_id: turma.value || null });
           j.fechar();
@@ -882,7 +904,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         } catch (erro) {
           aviso(erro.message, 'erro');
         }
-      }, 'botao botao-primario')],
+      }), 'botao botao-primario')],
     });
   }
 

@@ -442,6 +442,7 @@ export function montarApresentacao(plano, secoes, entrada) {
     tipo: 'capa',
     titulo: plano?.titulo || entrada.assunto,
     rotulo: nomeMateria(entrada.materia || MATERIA_PADRAO, etapaDaSerie(entrada.serie)),
+    materia: entrada.materia || MATERIA_PADRAO, // a capa só leva o π em Matemática
     subtitulo: rotuloSerie(entrada.serie, { longo: true }),
     notas: (plano?.objetivos || []).length ? `Objetivos: ${plano.objetivos.join('; ')}` : '',
   };

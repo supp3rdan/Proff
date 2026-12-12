@@ -21,7 +21,7 @@ export async function api(metodo, rota, corpo) {
   });
   const dados = await resposta.json().catch(() => ({}));
   if (resposta.status === 401 && rota !== 'login-demo') aoDeslogar();
-  if (!resposta.ok) throw new Error(dados.erro || `Erro ${resposta.status}`);
+  if (!resposta.ok) throw Object.assign(new Error(dados.erro || `Erro ${resposta.status}`), { status: resposta.status });
   return dados;
 }
 

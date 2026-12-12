@@ -1,7 +1,7 @@
 // Runtime da aula interativa do Proff.
 // Lê os dados (JSON embutido na página) e monta tudo com textContent: nenhum texto
 // vira HTML. Os gráficos são desenhados aqui; a IA só escolheu tipo e parâmetros.
-// Depende de compilarExpressao (core/expressao.js), embutido antes deste arquivo.
+// Depende de compilarExpressao (core/expressao.js) e das regras de core/jogos.js, embutidos antes deste arquivo.
 (function () {
   'use strict';
 
@@ -72,7 +72,8 @@
   }
 
   // ---------- progresso ("Entendi!") ----------
-  const CHAVE = 'proff-aula:' + DADOS.meta.titulo + ':' + DADOS.meta.gerado_em;
+  // chave por aula: usa o endereço do link (duas aulas de mesmo título no mesmo dia não dividem o progresso)
+  const CHAVE = chaveDoProgresso(DADOS);
   const feitas = new Set(lerArmazenado(CHAVE, []));
   const totalPartes = DADOS.secoes.length + (temJogos() ? 1 : 0);
 
@@ -520,9 +521,9 @@
     const L = 640, A = 300, m = { e: 50, d: 16, t: 24, b: 40 };
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${L} ${A}`);
-    const todos = [...valores, ...(referencia || []), 0];
-    const max = Math.max(...todos), min = Math.min(...todos);
-    const faixa = max - min || 1;
+    const limites = limitesDoGrafico(valores, referencia);
+    if (!limites) { caixa.append(el('p', { classe: 'dica', texto: 'Sem dados para mostrar neste gráfico.' })); return; }
+    const { max, faixa } = limites;
     const Y = (v) => m.t + ((max - v) / faixa) * (A - m.t - m.b);
     const larg = (L - m.e - m.d) / valores.length;
     const novo = (tag, atr, texto) => { const n = document.createElementNS(NS, tag); for (const k in atr) n.setAttribute(k, atr[k]); if (texto != null) n.textContent = texto; svg.append(n); return n; };
@@ -675,7 +676,7 @@
   function jogoPares(lista) {
     let selecionado = null;
     let feitos = 0;
-    let errosNoPar = 0;
+    const erros = criarRastreadorDePares(); // erros contados por termo da esquerda
     const esquerda = lista.map((p, i) => el('button', { classe: 'par', 'data-i': i, texto: p.termo }));
     const direita = embaralhar(lista.map((p, i) => el('button', { classe: 'par', 'data-i': i, texto: p.significado })));
     esquerda.forEach((b) => b.addEventListener('click', () => {
@@ -688,12 +689,11 @@
       if (!selecionado || b.classList.contains('feito')) return;
       if (b.dataset.i === selecionado.dataset.i) {
         [b, selecionado].forEach((x) => { x.classList.remove('selecionado'); x.classList.add('feito'); x.disabled = true; });
-        pontuar(errosNoPar === 0, `par:${b.dataset.i}`);
-        errosNoPar = 0;
+        pontuar(erros.acertar(b.dataset.i), `par:${b.dataset.i}`);
         selecionado = null;
         if (++feitos === lista.length) jogoConcluido();
       } else {
-        errosNoPar++;
+        erros.errar(selecionado.dataset.i);
         b.classList.add('tremer');
         setTimeout(() => b.classList.remove('tremer'), 400);
       }
@@ -715,19 +715,23 @@
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         if (encerrado) return;
-        const valor = Number(entrada.value.replace(/\s/g, '').replace('R$', '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
-        if (!Number.isFinite(valor)) return;
+        const valor = lerNumeroDigitado(entrada.value);
+        if (!Number.isFinite(valor)) {
+          // campo vazio ou fora do formato: explica e NÃO gasta tentativa
+          fb.replaceChildren(el('div', { classe: 'feedback nao', role: 'alert', texto: mensagemDeEntradaInvalida(entrada.value) }));
+          entrada.focus();
+          return;
+        }
         tentativas++;
         const acertou = Math.abs(valor - d.resposta) <= Math.max(d.tolerancia, 1e-9);
-        if (acertou || tentativas >= 2) {
+        const retorno = retornoDoDesafio({ acertou, tentativas, resposta: fmt(d.resposta, 4) });
+        if (retorno.encerrado) {
           encerrado = true;
           entrada.disabled = true;
-          pontuar(acertou && tentativas === 1, `desafio:${indice}`);
-          fb.replaceChildren(el('div', { classe: 'feedback ' + (acertou ? 'ok' : 'nao'), texto: acertou ? `✅ Isso mesmo! A resposta é ${fmt(d.resposta, 4)}.` : `❌ A resposta é ${fmt(d.resposta, 4)}.` }));
-          if (++feitos === lista.length) jogoConcluido();
-        } else {
-          fb.replaceChildren(el('div', { classe: 'feedback nao', texto: '🤔 Ainda não. Confira a conta e tente mais uma vez!' }));
+          pontuar(pontuaNoDesafio(acertou, tentativas), `desafio:${indice}`);
         }
+        fb.replaceChildren(el('div', { classe: 'feedback ' + retorno.tipo, texto: retorno.texto }));
+        if (retorno.encerrado && ++feitos === lista.length) jogoConcluido();
       });
       return el('div', { classe: 'desafio' }, [el('p', { classe: 'enunciado', texto: d.pergunta }), form, fb]);
     }));
@@ -740,7 +744,7 @@
     if (j.quiz.length) { placar.max += j.quiz.length; jogos.push(['🧠 Quiz', 'Escolha a alternativa correta.', jogoQuiz(j.quiz)]); }
     if (j.verdadeiro_falso.length) { placar.max += j.verdadeiro_falso.length; jogos.push(['✅ Verdadeiro ou falso?', 'Decida se cada afirmação está certa.', jogoVF(j.verdadeiro_falso)]); }
     if (j.pares.length) { placar.max += j.pares.length; jogos.push(['🔗 Associe os pares', 'Toque em um item da esquerda e depois no correspondente da direita.', jogoPares(j.pares)]); }
-    if (j.desafios.length) { placar.max += j.desafios.length; jogos.push(['🧮 Desafios de cálculo', 'Calcule e digite a resposta (você tem 2 tentativas).', jogoDesafios(j.desafios)]); }
+    if (j.desafios.length) { placar.max += j.desafios.length; jogos.push(['🧮 Desafios de cálculo', 'Calcule e digite a resposta. Você tem 2 tentativas, mas o ponto só vale para quem acerta de primeira.', jogoDesafios(j.desafios)]); }
     placar.totalJogos = jogos.length;
     return el('section', { classe: 'cartao secao', id: 'jogos', 'data-alvo': 'jogos' }, [
       el('div', { classe: 'secao-cabecalho' }, [el('div', { classe: 'secao-icone', texto: '🎮' }), el('div', {}, [el('small', { texto: 'Fixação' }), el('h2', { texto: 'Teste seus conhecimentos' })])]),

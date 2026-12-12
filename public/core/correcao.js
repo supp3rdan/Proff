@@ -11,6 +11,17 @@ export const LIMITE_ALUNOS = 80;
 export const CORTE_REFORCO = 0.6;
 const LETRAS = 'ABCDE';
 
+/** As respostas salvas de volta no formato de colar ("Ana (B): A - C"), para o professor editar. */
+export const textoDosAlunos = (alunos = []) => alunos
+  .map((a) => `${a.nome}${a.versao === 'B' ? ' (B)' : ''}: ${a.respostas.map((r) => r || '-').join(' ')}`)
+  .join('\n');
+
+/**
+ * O que mostrar na caixa de texto da correção. Se a última tentativa teve linhas com erro, vale o que o
+ * professor colou (ele precisa ver e corrigir essas linhas); senão, as respostas salvas.
+ */
+export const textoDaCaixaDeCorrecao = (alunosSalvos, rascunho) => (rascunho?.erros?.length ? rascunho.texto : textoDosAlunos(alunosSalvos));
+
 /** Questões de múltipla escolha na ordem da versão, cada uma com o número da questão original. */
 function multiplasDaVersao(prova, versoes, versao) {
   const lista = versao === 'B' && versoes?.B ? versoes.B : (versoes?.A || prova.questoes.map((q) => ({ ...q, original: q.numero })));

@@ -6,7 +6,7 @@
 
 import { latexParaTexto, segmentar, soMatematica, formulaParaImagem } from './pptx-matematica.js?v=__VERSAO__';
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
-import { rotuloSerie, nomeMateria, etapaDaSerie, MATERIA_PADRAO } from './core/catalogo.js?v=__VERSAO__';
+import { rotuloSerie, nomeMateria, etapaDaSerie, ehMatematica, rotuloDaCapa, MATERIA_PADRAO } from './core/catalogo.js?v=__VERSAO__';
 
 /** "História · 7º ano" (aulas antigas: Matemática). */
 const rotuloDaAula = (entrada) => `${nomeMateria(entrada.materia || MATERIA_PADRAO, etapaDaSerie(entrada.serie))} · ${rotuloSerie(entrada.serie)}`;
@@ -158,11 +158,13 @@ function slideCapa(pptx, deck, s, entrada) {
   slide.addShape(pptx.ShapeType.ellipse, {
     x: 8.4, y: -1.6, w: 7, h: 7, fill: { color: C.azulMedio, transparency: 55 }, line: { color: C.azul, transparency: 100 },
   });
-  slide.addText('π', {
-    x: 8.3, y: 0.6, w: 4.6, h: 6, fontFace: F.destaque, fontSize: 320, color: C.amarelo,
-    transparency: 75, align: 'center', valign: 'middle', margin: 0,
-  });
-  slide.addText(`MATEMÁTICA · ${entrada.serie}º ANO DO ENSINO MÉDIO`, {
+  if (ehMatematica(entrada.materia)) {
+    slide.addText('π', {
+      x: 8.3, y: 0.6, w: 4.6, h: 6, fontFace: F.destaque, fontSize: 320, color: C.amarelo,
+      transparency: 75, align: 'center', valign: 'middle', margin: 0,
+    });
+  }
+  slide.addText(rotuloDaCapa(entrada), {
     x: 0.9, y: 1.7, w: 8, h: 0.4, fontFace: F.texto, fontSize: 14, bold: true, color: C.amarelo, charSpacing: 3, margin: 0,
   });
   slide.addShape(pptx.ShapeType.rect, { x: 0.9, y: 2.25, w: 1.4, h: 0.1, fill: { color: C.amarelo }, line: { color: C.amarelo } });

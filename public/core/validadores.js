@@ -445,6 +445,31 @@ export function validarQuestoesDaMateria(materia, questoes) {
   return total;
 }
 
+/**
+ * Confere a edição manual de uma questão antes de salvar. Devolve { erros, questao }: `erros` vazio = pode salvar;
+ * `questao` traz os campos já normalizados (texto sem espaços sobrando e a letra da resposta em maiúscula, de A à última
+ * alternativa). Questão discursiva só exige enunciado e resposta.
+ */
+export function validarEdicaoDeQuestao({ tipo, enunciado, resposta, alternativas = [] }) {
+  const erros = [];
+  const texto = String(enunciado ?? '').trim();
+  let gabarito = String(resposta ?? '').trim();
+  if (!texto) erros.push('O enunciado não pode ficar vazio.');
+  if (!gabarito) erros.push('A resposta não pode ficar vazia.');
+  const lista = (alternativas || []).map((a) => String(a).trim()).filter(Boolean);
+  if (tipo === 'multipla') {
+    if (lista.length < 2) erros.push('Uma questão de múltipla escolha precisa de pelo menos 2 alternativas.');
+    if (lista.length > 5) erros.push('Use no máximo 5 alternativas (A a E).');
+    if (gabarito) {
+      const ultima = 'ABCDE'[Math.min(Math.max(lista.length, 1), 5) - 1];
+      const letra = gabarito.toUpperCase().match(/^\(?([A-E])[).:]?$/)?.[1];
+      if (!letra || letra > ultima) erros.push(`A resposta deve ser uma letra de A a ${ultima} (as alternativas existentes).`);
+      else gabarito = letra;
+    }
+  }
+  return { erros, questao: { enunciado: texto, resposta: gabarito, ...(tipo === 'multipla' ? { alternativas: lista } : {}) } };
+}
+
 /** Nome do validador usado na matéria (aparece na conferência do gabarito). */
 export const nomeDoValidador = (materia) => ({
   ciencias: 'unidades e segurança',

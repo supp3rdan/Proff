@@ -20,6 +20,33 @@ export function botao(texto, aoClicar, classe = 'botao') {
   return b;
 }
 
+/**
+ * Roda `fn` com o botão desabilitado e com `textoCarregando` no lugar do rótulo, e devolve o botão ao normal
+ * no fim (dê certo ou erro). Um 2º clique enquanto `fn` roda é ignorado (devolve `undefined`). Erros de `fn`
+ * continuam subindo: quem chama decide a mensagem.
+ * @param {{disabled: boolean, textContent: string, dataset?: object, setAttribute?: Function, removeAttribute?: Function}} botao
+ */
+export async function executarNoBotao(botao, textoCarregando, fn) {
+  if (!botao) return fn();
+  if (botao.disabled || botao.dataset?.ocupado) return undefined;
+  const rotulo = botao.textContent;
+  botao.disabled = true;
+  if (botao.dataset) botao.dataset.ocupado = '1';
+  botao.setAttribute?.('aria-busy', 'true');
+  if (textoCarregando) botao.textContent = textoCarregando;
+  try {
+    return await fn();
+  } finally {
+    botao.disabled = false;
+    if (botao.dataset) delete botao.dataset.ocupado;
+    botao.removeAttribute?.('aria-busy');
+    if (textoCarregando) botao.textContent = rotulo;
+  }
+}
+
+/** Manipulador de clique que protege o botão contra clique duplo: `botao('Salvar', ocupado('Salvando…', salvar))`. */
+export const ocupado = (textoCarregando, fn) => (evento) => executarNoBotao(evento.currentTarget, textoCarregando, () => fn(evento));
+
 /** Aviso rápido no canto da tela. */
 export function aviso(mensagem, tipo = 'ok') {
   const caixa = el('div', { classe: `toast toast-${tipo}`, texto: mensagem, role: 'status' });
@@ -28,10 +55,35 @@ export function aviso(mensagem, tipo = 'ok') {
   setTimeout(() => caixa.remove(), 3700);
 }
 
-/** Janela modal simples. Devolve { fechar, corpo }. */
-export function janela(titulo, conteudo, { acoes = [], larga = false } = {}) {
+/** Pilha de janelas abertas: o Esc fecha só a do topo. (Exportada para teste.) */
+export function criarPilha() {
+  const itens = [];
+  return {
+    empilhar: (item) => itens.push(item),
+    remover: (item) => { const i = itens.indexOf(item); if (i >= 0) itens.splice(i, 1); return i >= 0; },
+    topo: () => itens.at(-1),
+    get tamanho() { return itens.length; },
+  };
+}
+const abertas = criarPilha();
+function aoApertarTecla(e) {
+  if (e.key === 'Escape') abertas.topo()?.fechar();
+}
+
+/**
+ * Janela modal simples. Devolve { fechar, corpo }. `aoFechar` roda uma vez, por qualquer caminho (botão, fundo, Esc),
+ * para quem espera uma resposta (confirmar/perguntar) não ficar pendurado.
+ */
+export function janela(titulo, conteudo, { acoes = [], larga = false, aoFechar = null } = {}) {
   const fundo = el('div', { classe: 'modal-fundo' });
-  const fechar = () => fundo.remove();
+  const item = { fechar: () => {} };
+  const fechar = () => {
+    if (!abertas.remover(item)) return; // já fechada
+    fundo.remove();
+    if (!abertas.tamanho) document.removeEventListener('keydown', aoApertarTecla); // sem listener sobrando
+    aoFechar?.();
+  };
+  item.fechar = fechar;
   const caixa = el('div', { classe: `modal ${larga ? 'modal-larga' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo }, [
     el('div', { classe: 'modal-topo' }, [el('h2', { texto: titulo }), botao('✕', fechar, 'botao-icone')]),
     el('div', { classe: 'modal-corpo' }, conteudo),
@@ -39,9 +91,8 @@ export function janela(titulo, conteudo, { acoes = [], larga = false } = {}) {
   ]);
   fundo.append(caixa);
   fundo.addEventListener('click', (e) => { if (e.target === fundo) fechar(); });
-  document.addEventListener('keydown', function esc(e) {
-    if (e.key === 'Escape') { fechar(); document.removeEventListener('keydown', esc); }
-  });
+  if (!abertas.tamanho) document.addEventListener('keydown', aoApertarTecla);
+  abertas.empilhar(item);
   document.body.append(fundo);
   caixa.querySelector('input, textarea, select, button.botao-primario')?.focus();
   return { fechar, corpo: caixa };
@@ -51,9 +102,10 @@ export function janela(titulo, conteudo, { acoes = [], larga = false } = {}) {
 export function confirmar(mensagem, textoOk = 'Confirmar') {
   return new Promise((resolve) => {
     const j = janela('Confirmar', [el('p', { texto: mensagem })], {
+      aoFechar: () => resolve(false), // Esc, ✕ ou clique no fundo = cancelar (resolve só vale na 1ª vez)
       acoes: [
-        botao('Cancelar', () => { j.fechar(); resolve(false); }),
-        botao(textoOk, () => { j.fechar(); resolve(true); }, 'botao botao-primario'),
+        botao('Cancelar', () => j.fechar()),
+        botao(textoOk, () => { resolve(true); j.fechar(); }, 'botao botao-primario'), // resolve antes: fechar() resolveria false
       ],
     });
   });
@@ -64,9 +116,10 @@ export function perguntar(titulo, rotulo, { placeholder = '', textoOk = 'OK' } =
   return new Promise((resolve) => {
     const campo = el('textarea', { rows: 3, placeholder, maxlength: 500 });
     const j = janela(titulo, [el('label', { classe: 'campo' }, [el('span', { texto: rotulo }), campo])], {
+      aoFechar: () => resolve(null),
       acoes: [
-        botao('Cancelar', () => { j.fechar(); resolve(null); }),
-        botao(textoOk, () => { j.fechar(); resolve(campo.value.trim()); }, 'botao botao-primario'),
+        botao('Cancelar', () => j.fechar()),
+        botao(textoOk, () => { resolve(campo.value.trim()); j.fechar(); }, 'botao botao-primario'),
       ],
     });
   });

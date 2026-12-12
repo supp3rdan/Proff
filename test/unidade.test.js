@@ -657,3 +657,223 @@ test('BNCC em partes pequenas (para colar no SQL Editor pelo celular) tem as mes
   assert.deepEqual(guardadas, arquivos, 'gere de novo: node scripts/bncc-sql.js --max-bytes=22000');
   for (const nome of arquivos) assert.equal(readFileSync(join(import.meta.dirname, '..', 'supabase/bncc-em-partes', nome), 'utf8'), readFileSync(join(pasta, nome), 'utf8'), `${nome} desatualizada`);
 });
+
+// ---------------------------------------------------------------------------
+// Correções de uso (capa multi-matéria, correção em lote, botões, modais, polling, aula interativa)
+// ---------------------------------------------------------------------------
+
+test('capa dos slides: matéria e série reais, e π só em Matemática', async () => {
+  const { ehMatematica, rotuloDaCapa } = await import('../public/core/catalogo.js');
+  const { montarApresentacao } = await import('../public/core/estrutura.js');
+  assert.equal(ehMatematica(undefined), true, 'aula antiga (sem matéria) era de Matemática');
+  assert.equal(ehMatematica('matematica'), true);
+  assert.equal(ehMatematica('historia'), false);
+  assert.equal(rotuloDaCapa({ materia: 'historia', serie: '7' }), 'HISTÓRIA · 7º ANO DO ENSINO FUNDAMENTAL');
+  assert.equal(rotuloDaCapa({ materia: 'lingua_portuguesa', serie: 2 }), 'LÍNGUA PORTUGUESA E LITERATURA · 2ª SÉRIE DO ENSINO MÉDIO');
+  assert.equal(rotuloDaCapa({ serie: 1 }), 'MATEMÁTICA · 1ª SÉRIE DO ENSINO MÉDIO', 'sem matéria: Matemática');
+  const capaDe = (entrada) => montarApresentacao({ titulo: 'T' }, {}, { assunto: 'x', ...entrada }).slides.find((s) => s.tipo === 'capa');
+  assert.equal(capaDe({ materia: 'historia', serie: '7' }).materia, 'historia');
+  assert.equal(ehMatematica(capaDe({ materia: 'historia', serie: '7' }).materia), false, 'capa de História sem π');
+  assert.equal(capaDe({ serie: '1' }).materia, 'matematica');
+  assert.equal(capaDe({ materia: 'fisica', serie: '1' }).rotulo, 'Física');
+});
+
+test('correção em lote: com linhas erradas a caixa mantém o que o professor colou', async () => {
+  const { textoDaCaixaDeCorrecao, textoDosAlunos } = await import('../public/core/correcao.js');
+  const salvos = [{ nome: 'Ana', versao: 'A', respostas: ['A', null, 'C'] }, { nome: '12', versao: 'B', respostas: ['D', 'B', 'E'] }];
+  assert.equal(textoDosAlunos(salvos), 'Ana: A - C\n12 (B): D B E');
+  const colado = 'Ana: A - C\nlinha sem formato\n12 (B): D B E';
+  assert.equal(textoDaCaixaDeCorrecao(salvos, { texto: colado, erros: ['Linha 2: use o formato "Nome: A C B D".'] }), colado, 'erros: texto colado');
+  assert.equal(textoDaCaixaDeCorrecao(salvos, { texto: colado, erros: [] }), textoDosAlunos(salvos), 'sem erros: o salvo');
+  assert.equal(textoDaCaixaDeCorrecao(salvos, null), textoDosAlunos(salvos));
+  assert.equal(textoDaCaixaDeCorrecao(undefined, null), '', 'nada salvo e nada colado');
+});
+
+test('edição de questão: enunciado, resposta, alternativas e letra do gabarito', async () => {
+  const { validarEdicaoDeQuestao: v } = await import('../public/core/validadores.js');
+  const m = (resposta, alternativas = ['a', 'b', 'c', 'd'], enunciado = 'Quanto é 2+2?') => v({ tipo: 'multipla', enunciado, resposta, alternativas });
+  assert.deepEqual(m('b').erros, []);
+  assert.equal(m('b').questao.resposta, 'B', 'letra em maiúscula');
+  assert.equal(m('(c)').questao.resposta, 'C');
+  assert.equal(m(' D) ').questao.resposta, 'D');
+  assert.match(m('E').erros[0], /de A a D/, 'E não existe com 4 alternativas');
+  assert.match(m('5').erros[0], /letra/);
+  assert.match(m('').erros[0], /resposta não pode ficar vazia/);
+  assert.match(m('A', ['a', 'b'], '   ').erros.join(), /enunciado não pode ficar vazio/);
+  assert.match(m('A', ['só uma']).erros.join(), /pelo menos 2 alternativas/);
+  assert.match(m('C', ['a', ' ', '', 'b']).erros.join(), /de A a B/, 'alternativas em branco não contam');
+  assert.deepEqual(m('B', ['a', ' ', '', 'b']).erros, []);
+  assert.match(m('A', ['1', '2', '3', '4', '5', '6']).erros.join(), /no máximo 5/);
+  assert.deepEqual(m('A', [' x ', 'y']).questao.alternativas, ['x', 'y'], 'alternativas aparadas');
+  const d = v({ tipo: 'discursiva', enunciado: ' Explique. ', resposta: ' porque sim ' });
+  assert.deepEqual(d.erros, []);
+  assert.deepEqual(d.questao, { enunciado: 'Explique.', resposta: 'porque sim' }, 'discursiva: sem alternativas nem letra');
+  assert.equal(v({ tipo: 'discursiva', enunciado: 'x', resposta: '  ' }).erros.length, 1);
+});
+
+test('botões: executarNoBotao desabilita, ignora 2º clique e restaura (mesmo com erro)', async () => {
+  const { executarNoBotao, ocupado } = await import('../public/js/ui.js');
+  const novoBotao = (texto = 'Salvar') => ({ disabled: false, textContent: texto, dataset: {}, atributos: {}, setAttribute(k, v) { this.atributos[k] = v; }, removeAttribute(k) { delete this.atributos[k]; } });
+  const b = novoBotao();
+  let liberar;
+  const espera = new Promise((r) => { liberar = r; });
+  let chamadas = 0;
+  const primeira = executarNoBotao(b, 'Salvando…', async () => { chamadas++; await espera; return 'ok'; });
+  assert.equal(b.disabled, true);
+  assert.equal(b.textContent, 'Salvando…');
+  assert.equal(b.atributos['aria-busy'], 'true');
+  assert.equal(await executarNoBotao(b, 'Salvando…', async () => { chamadas++; }), undefined, '2º clique é ignorado');
+  liberar();
+  assert.equal(await primeira, 'ok');
+  assert.equal(chamadas, 1);
+  assert.equal(b.disabled, false);
+  assert.equal(b.textContent, 'Salvar');
+  assert.equal(b.atributos['aria-busy'], undefined);
+  assert.equal(b.dataset.ocupado, undefined);
+  // erro: o botão volta ao normal e o erro sobe para quem chamou
+  await assert.rejects(executarNoBotao(b, 'Salvando…', async () => { throw new Error('falhou'); }), /falhou/);
+  assert.equal(b.disabled, false);
+  assert.equal(b.textContent, 'Salvar');
+  // sem texto de carregando o rótulo não é tocado (ex.: o ❤️ muda sozinho durante a ação)
+  const c = novoBotao('🤍 3');
+  await executarNoBotao(c, '', async () => { c.textContent = '❤️ 4'; });
+  assert.equal(c.textContent, '❤️ 4');
+  // ocupado(): manipulador de clique que pega o botão do evento
+  const d = novoBotao('Criar');
+  let rodou = false;
+  await ocupado('Criando…', async (ev) => { rodou = ev.currentTarget === d && d.disabled; })({ currentTarget: d });
+  assert.equal(rodou, true);
+  assert.equal(d.disabled, false);
+  assert.equal(await executarNoBotao(null, 'x', async () => 7), 7, 'sem botão: só executa');
+});
+
+test('janelas: pilha com Esc só na do topo', async () => {
+  const { criarPilha } = await import('../public/js/ui.js');
+  const p = criarPilha();
+  const a = { nome: 'a' };
+  const b = { nome: 'b' };
+  p.empilhar(a);
+  p.empilhar(b);
+  assert.equal(p.topo(), b);
+  assert.equal(p.tamanho, 2);
+  assert.equal(p.remover(b), true);
+  assert.equal(p.remover(b), false, 'remover duas vezes é inofensivo');
+  assert.equal(p.topo(), a);
+  p.remover(a);
+  assert.equal(p.tamanho, 0);
+  assert.equal(p.topo(), undefined);
+});
+
+test('arquivos: nome seguro de download e slides guardados por aula', async () => {
+  const { nomeDeArquivoSeguro, guardarSlides, lerSlides, CHAVE_ULTIMOS_SLIDES } = await import('../public/core/arquivos.js');
+  assert.equal(nomeDeArquivoSeguro('QR - Função afim: 1º/2º ano?', 'png'), 'QR - Função afim 1º2º ano.png');
+  assert.equal(nomeDeArquivoSeguro('  ..  ', '.png'), 'Proff.png', 'vazio vira "Proff"');
+  assert.equal(nomeDeArquivoSeguro('a<b>c|d"e\\f*g\nh', 'png'), 'abcdefg h.png');
+  assert.equal(nomeDeArquivoSeguro('x'.repeat(200)).length, 80);
+  assert.equal(nomeDeArquivoSeguro(null), 'Proff');
+  const memoria = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), chaves: () => [...m.keys()] }; };
+  const arm = memoria();
+  guardarSlides(arm, 'aula-1', { titulo: 'Um' });
+  guardarSlides(arm, 'aula-2', { titulo: 'Dois' });
+  assert.equal(lerSlides(arm, '?aula=aula-1').slides.titulo, 'Um', 'cada aula com o seu');
+  assert.equal(lerSlides(arm, '?aula=aula-2').slides.titulo, 'Dois');
+  assert.equal(lerSlides(arm, '').slides.titulo, 'Dois', 'sem ?aula: a última');
+  assert.equal(lerSlides(arm, '?aula=inexistente').slides.titulo, 'Dois', 'aula sem dados: cai na última');
+  assert.ok(arm.chaves().includes(CHAVE_ULTIMOS_SLIDES));
+  for (let i = 3; i <= 9; i++) guardarSlides(arm, `aula-${i}`, { titulo: `N${i}` });
+  assert.equal(arm.chaves().filter((k) => k.startsWith('proff:slides:')).length, 5, 'guarda só as 5 mais recentes');
+  assert.equal(lerSlides(arm, '?aula=aula-9').slides.titulo, 'N9');
+  assert.equal(lerSlides(memoria(), '?aula=x'), null);
+  // armazenamento com JSON quebrado não derruba
+  const ruim = memoria();
+  ruim.setItem(CHAVE_ULTIMOS_SLIDES, '{quebrado');
+  assert.equal(lerSlides(ruim, ''), null);
+});
+
+test('assíncrono: só a requisição mais recente vale, campos só com espaços e controle de erros do polling', async () => {
+  const { criarContadorDeRequisicoes, preenchido, criarControleDeErros, estagioDaTarefa } = await import('../public/core/assincrono.js');
+  const c = criarContadorDeRequisicoes();
+  const a = c.proxima();
+  const b = c.proxima();
+  assert.equal(c.vigente(a), false, 'a resposta da escolha anterior é ignorada');
+  assert.equal(c.vigente(b), true);
+  assert.equal(preenchido('   '), false);
+  assert.equal(preenchido('\n\t'), false);
+  assert.equal(preenchido(' a '), true);
+  assert.equal(preenchido(null), false);
+  const e = criarControleDeErros();
+  assert.deepEqual(e.falha(new TypeError('Failed to fetch')), { avisar: true, parar: false }, '1ª queda de rede avisa');
+  assert.deepEqual(e.falha(new TypeError('Failed to fetch')), { avisar: false, parar: false }, 'as próximas não repetem o aviso');
+  assert.deepEqual(e.falha(Object.assign(new Error('Erro 502'), { status: 502 })), { avisar: false, parar: false });
+  assert.deepEqual(e.sucesso(), { voltou: true }, 'voltou a responder');
+  assert.deepEqual(e.sucesso(), { voltou: false });
+  assert.deepEqual(e.falha(new Error('x')), { avisar: true, parar: false }, 'nova queda avisa de novo');
+  assert.deepEqual(criarControleDeErros().falha(Object.assign(new Error('sessão'), { status: 401 })), { avisar: true, parar: true });
+  assert.deepEqual(criarControleDeErros().falha(Object.assign(new Error('sumiu'), { status: 404 })), { avisar: true, parar: true });
+  // estágio: muda quando a etapa em andamento muda
+  const t1 = { status: 'rodando', etapas: [{ id: 'sequencia', situacao: 'gerando' }, { id: 'planejamento', situacao: 'aguardando' }] };
+  const t2 = { status: 'rodando', etapas: [{ id: 'sequencia', situacao: 'pronto' }, { id: 'planejamento', situacao: 'gerando' }] };
+  assert.notEqual(estagioDaTarefa(t1), estagioDaTarefa(t2));
+  assert.equal(estagioDaTarefa(t1), estagioDaTarefa({ ...t1, etapas: [{ id: 'sequencia', situacao: 'gerando', detalhe: 'x' }, t1.etapas[1]] }), 'detalhe de texto não muda o estágio');
+  assert.equal(estagioDaTarefa(undefined), 'undefined:-:0');
+});
+
+test('aula interativa: número digitado, retorno do desafio, pares, chave do progresso e gráfico vazio', async () => {
+  const j = await import('../public/core/jogos.js');
+  assert.equal(j.lerNumeroDigitado('12,5'), 12.5);
+  assert.equal(j.lerNumeroDigitado('12.5'), 12.5);
+  assert.equal(j.lerNumeroDigitado(' R$ 1.250,50 '), 1250.5);
+  assert.equal(j.lerNumeroDigitado('1 250'), 1250);
+  assert.equal(j.lerNumeroDigitado('-3'), -3);
+  assert.ok(Number.isNaN(j.lerNumeroDigitado('')), 'vazio não é zero');
+  assert.ok(Number.isNaN(j.lerNumeroDigitado('   ')));
+  assert.ok(Number.isNaN(j.lerNumeroDigitado('abc')));
+  assert.ok(Number.isNaN(j.lerNumeroDigitado('12 m')), 'unidade junto não vale');
+  assert.ok(Number.isNaN(j.lerNumeroDigitado('1,2,3')));
+  assert.match(j.mensagemDeEntradaInvalida(''), /Digite um número/);
+  assert.match(j.mensagemDeEntradaInvalida('abc'), /Não entendi.*12,5/);
+  assert.equal(j.mensagemDeEntradaInvalida('7'), '');
+  // pontuação: o ponto só vale no acerto de primeira, e a mensagem diz isso
+  assert.equal(j.pontuaNoDesafio(true, 1), true);
+  assert.equal(j.pontuaNoDesafio(true, 2), false);
+  assert.equal(j.pontuaNoDesafio(false, 1), false);
+  const r1 = j.retornoDoDesafio({ acertou: true, tentativas: 1, resposta: '12,5' });
+  assert.deepEqual([r1.tipo, r1.encerrado], ['ok', true]);
+  assert.match(r1.texto, /Ponto garantido/);
+  const erro1 = j.retornoDoDesafio({ acertou: false, tentativas: 1, resposta: '12,5' });
+  assert.equal(erro1.encerrado, false);
+  assert.match(erro1.texto, /mais 1 tentativa,.*só vale para quem acerta de primeira/);
+  const acerto2 = j.retornoDoDesafio({ acertou: true, tentativas: 2, resposta: '12,5' });
+  assert.match(acerto2.texto, /Sem ponto desta vez/);
+  const fim = j.retornoDoDesafio({ acertou: false, tentativas: 2, resposta: '12,5' });
+  assert.deepEqual([fim.tipo, fim.encerrado], ['nao', true]);
+  assert.match(fim.texto, /A resposta é 12,5/);
+  // pares: erros por termo da esquerda
+  const pares = j.criarRastreadorDePares();
+  pares.errar('0');
+  pares.errar('0');
+  assert.equal(pares.errosDo('1'), 0, 'outro termo não herda os erros');
+  assert.equal(pares.acertar('1'), true, 'par 1 acertado de primeira');
+  assert.equal(pares.acertar('0'), false, 'par 0 teve erros');
+  assert.equal(pares.errosDo('0'), 0, 'zerado depois do acerto');
+  // chave do progresso: o link distingue aulas de mesmo título e dia
+  const a = { meta: { titulo: 'Função afim', gerado_em: '2026-12-12' }, envio: { url: '/v1/publica/abc123/resultado' } };
+  const b = { meta: { titulo: 'Função afim', gerado_em: '2026-12-12' }, envio: { url: '/v1/publica/xyz789/resultado' } };
+  assert.notEqual(j.chaveDoProgresso(a), j.chaveDoProgresso(b));
+  assert.equal(j.chaveDoProgresso({ meta: { titulo: 'Função afim', gerado_em: '2026-12-12' } }), 'proff-aula:Função afim:2026-12-12', 'sem link: título e data');
+  assert.equal(j.chaveDoProgresso({}), 'proff-aula:aula:');
+  // gráfico
+  assert.equal(j.limitesDoGrafico([], undefined), null);
+  assert.equal(j.limitesDoGrafico([NaN], []), null);
+  assert.deepEqual(j.limitesDoGrafico([3, 8], [10]), { max: 10, min: 0, faixa: 10 });
+  assert.deepEqual(j.limitesDoGrafico([0, 0]), { max: 0, min: 0, faixa: 1 }, 'faixa nunca é zero');
+  // a página do aluno embute essas regras (sem "export") antes do runtime
+  const { montarPaginaInterativa } = await import('../public/interativa/montar.js');
+  const { readFile } = await import('node:fs/promises');
+  const html = await montarPaginaInterativa({ meta: { titulo: 'T' }, secoes: [], jogos: { quiz: [], verdadeiro_falso: [], pares: [], desafios: [] } },
+    { lerArquivo: (c) => readFile(new URL(`../public/interativa/${c}`, import.meta.url), 'utf8') });
+  assert.match(html, /function lerNumeroDigitado\(/);
+  assert.match(html, /function chaveDoProgresso\(/);
+  assert.ok(!/^export /m.test(html), 'nenhum export solto dentro do <script>');
+  assert.ok(html.indexOf('function limitesDoGrafico') < html.indexOf('chaveDoProgresso(DADOS)'), 'regras vêm antes do runtime');
+});
