@@ -365,3 +365,8 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 #app textarea { width: 100%; font-family: ui-monospace, monospace; }
 .bimestre-anual { margin-top: 16px; }
 .bimestre-anual > .titulo-tela h2 { margin: 0; }
+
+/* pular para o conteúdo: só aparece com o foco do teclado */
+.pular { position: absolute; left: 8px; top: -60px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 14px; border-radius: 10px; text-decoration: none; font-weight: 700; }
+.pular:focus { top: 8px; }
+#app:focus { outline: none; }

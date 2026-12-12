@@ -10,7 +10,7 @@ import {
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
-import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
+import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, perdasAoMudarGabarito, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
 import { secoesDaMateria } from '../../core/estrutura.js?v=__VERSAO__';
@@ -365,7 +365,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     conteudo.append(barraAcoes(
       e.plano && !gerando ? botao(textoGerar, ocupado('Iniciando…', () => gerar('slides', Boolean(deck))), deck ? 'botao' : 'botao botao-primario') : null,
       deck ? botao('▶ Apresentar', apresentar, 'botao botao-primario') : null,
-      deck ? botao('Baixar .pptx', () => exportarPptx(deck, entrada()).catch((erro) => aviso(erro.message, 'erro'))) : null,
+      deck ? botao('Baixar .pptx', ocupado('Gerando .pptx…', () => exportarPptx(deck, entrada()).catch((erro) => aviso(erro.message, 'erro')))) : null,
     ));
     if (!deck) {
       conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'Os slides estão sendo gerados, uma parte por vez…' : 'Os slides são criados a partir do plano: introdução, teoria, fórmulas, aplicações e prática.'));
@@ -483,7 +483,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     conteudo.append(
       el('div', { classe: 'documento', 'data-imprimir': 'prova' }, [
         ...cabecalhoDoc(`${prova.titulo}${original ? '' : ` — Versão ${t.versao}`}`),
-        el('div', { classe: 'linha-aluno' }, [el('span', { texto: 'Nome: ' }), el('span', { texto: 'Data:' })]),
+        // a data já vai no cabeçalho de impressão: aqui, só o que o aluno preenche
+        el('div', { classe: 'linha-aluno' }, [el('span', { texto: 'Nome: ' }), el('span', { texto: 'Nº:' })]),
         paragrafo(prova.instrucoes),
         el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao' }, [
           el('p', { texto: q.enunciado }),
@@ -518,7 +519,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         const { erros, questao } = validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: separar(alternativas.value) });
         if (erros.length) return aviso(erros[0], 'erro');
         // a edição muda o gabarito: versões A/B e a correção em lote já feitas deixam de valer (o servidor as apaga)
-        const perde = [estado().versoes && 'as versões A e B', estado().correcao && 'a correção em lote'].filter(Boolean);
+        const perde = perdasDoGabarito();
         if (perde.length && !(await confirmar(`Salvar esta edição apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Salvar e apagar'))) return;
         Object.assign(q, { ...questao, resolucao: separar(resolucao.value), verificacao: { confere: true, editada: true } });
         try {
@@ -533,7 +534,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     });
   }
 
+  /** O que uma mudança no gabarito apaga (o servidor apaga junto): versões A/B e a correção em lote. */
+  const perdasDoGabarito = () => perdasAoMudarGabarito(estado());
+  const confirmarPerdas = async (perde, acao) => !perde.length
+    || confirmar(`${acao} apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Continuar');
+
   async function trocarQuestao(numero) {
+    if (!(await confirmarPerdas(perdasDoGabarito(), 'Trocar a questão'))) return;
     const pedido = await perguntar(`Trocar a questão ${numero}`, 'Algum pedido? (opcional)', { placeholder: 'Ex.: mais fácil; contextualizada com esportes', textoOk: 'Trocar' });
     if (pedido === null) return;
     aviso('Criando outra questão…');
@@ -542,6 +549,8 @@ export async function telaAula(alvo, aulaId, ctx) {
       const lista_ = t.aula.estado.prova.questoes;
       lista_[lista_.findIndex((x) => x.numero === numero)] = questao;
       t.aula.estado.versoes = null;
+      t.aula.estado.correcao = null; // o servidor também apagou
+      t.rascunhoCorrecao = null;
       aviso('Questão trocada. Confira a resposta no gabarito.');
       desenharAba();
     } catch (erro) {
@@ -550,9 +559,13 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   async function criarVersoes() {
+    // novas versões embaralham a B de outro jeito: as versões atuais e a correção em lote deixam de valer
+    if (!(await confirmarPerdas(perdasDoGabarito(), 'Criar novas versões'))) return;
     try {
       const { versoes } = await post(`aulas/${t.aula.id}/versoes`);
       t.aula.estado.versoes = versoes;
+      t.aula.estado.correcao = null;
+      t.rascunhoCorrecao = null;
       t.versao = 'B';
       aviso('Versões A e B criadas.');
       desenharAba();
@@ -572,11 +585,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     const marcadas = new Set();
     // "Adicionar" só vale com pelo menos uma questão marcada
     const adicionar = botao('Adicionar', ocupado('Adicionando…', async () => {
+      if (!(await confirmarPerdas(perdasDoGabarito(), 'Adicionar questões'))) return;
       try {
         const { prova } = await post(`aulas/${t.aula.id}/questoes-do-banco`, { ids: [...marcadas] });
         t.aula.estado.prova = prova;
         t.aula.estado.versoes = null;
         t.aula.estado.correcao = null;
+        t.rascunhoCorrecao = null;
         j.fechar();
         aviso('Questões adicionadas.');
         desenharAba();

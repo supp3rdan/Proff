@@ -117,9 +117,20 @@ export function telaLogin(alvo, aoEntrar) {
   const senha = el('input', { type: 'password', autocomplete: 'current-password', minlength: 6, placeholder: 'mínimo 6 caracteres' });
   const mensagem = el('p', { classe: 'dica', role: 'status', 'aria-live': 'polite' });
 
+  // um pedido por vez: clique duplo em "Criar conta" ou "link por e-mail" mandava 2 e-mails e esbarrava
+  // no limite de envio do SMTP grátis do Supabase
+  let enviando = false;
+  const travar = (sim) => {
+    enviando = sim;
+    for (const b of form.querySelectorAll('button')) b.disabled = sim;
+    form.setAttribute('aria-busy', String(sim));
+  };
   const entrar = async (modo) => {
+    if (enviando) return;
     mensagem.textContent = '';
     mensagem.className = 'dica';
+    email.value = email.value.trim();
+    travar(true);
     try {
       if (!email.value) throw new Error('Informe o e-mail.');
       if (demo) {
@@ -164,6 +175,8 @@ export function telaLogin(alvo, aoEntrar) {
     } catch (erro) {
       mensagem.textContent = erro.message;
       mensagem.className = 'erro';
+    } finally {
+      travar(false);
     }
   };
 

@@ -316,7 +316,7 @@ export async function telaTurmas(alvo) {
       }
     });
   });
-  substituir(alvo, el('h1', { texto: 'Turmas' }), form, lista);
+  substituir(alvo, el('h1', { texto: 'Turmas' }), form, el('h2', { texto: 'Turmas cadastradas' }), lista);
   carregar();
 }
 

@@ -13,7 +13,8 @@
   <script type="module" src="app.js?v=__VERSAO__"></script>
 </head>
 <body>
-  <p id="faixa-demo" class="faixa-demo" hidden>Modo de demonstração: dados em memória, apagados quando o servidor reinicia.</p>
+  <a class="pular" href="#app">Pular para o conteúdo</a>
+  <aside id="faixa-demo" class="faixa-demo" aria-label="Modo de demonstração" hidden>Modo de demonstração: dados em memória, apagados quando o servidor reinicia.</aside>
   <header class="topo">
     <a class="marca" href="#/aulas">
       <span class="logo">π</span>
@@ -27,9 +28,10 @@
       <span id="status-uso" class="status" hidden></span>
     </span>
   </header>
-  <div id="menu" class="barra-menu"></div>
+  <nav id="menu" class="barra-menu" aria-label="Menu principal e conta"></nav>
 
-  <main id="app" aria-live="polite"></main>
+  <!-- sem aria-live aqui: a tela inteira seria lida de novo a cada atualização; os avisos usam role="status" -->
+  <main id="app" tabindex="-1"></main>
 
   <footer class="rodape">
     Conteúdo gerado por IA. Revise antes de usar em sala. · <a href="conheca/">Conheça o Proff</a> · <a href="chaves.html">Configuração e chaves de API</a>

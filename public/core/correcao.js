@@ -11,6 +11,14 @@ export const LIMITE_ALUNOS = 80;
 export const CORTE_REFORCO = 0.6;
 const LETRAS = 'ABCDE';
 
+/**
+ * O que o servidor apaga quando o gabarito muda (trocar/editar/adicionar questão, novas versões): as versões A/B e a
+ * correção em lote. Devolve a lista em português para o aviso ao professor (vazia = nada a perder).
+ */
+export function perdasAoMudarGabarito(estado = {}) {
+  return [estado.versoes && 'as versões A e B', estado.correcao?.alunos?.length && 'a correção em lote'].filter(Boolean);
+}
+
 /** As respostas salvas de volta no formato de colar ("Ana (B): A - C"), para o professor editar. */
 export const textoDosAlunos = (alunos = []) => alunos
   .map((a) => `${a.nome}${a.versao === 'B' ? ' (B)' : ''}: ${a.respostas.map((r) => r || '-').join(' ')}`)

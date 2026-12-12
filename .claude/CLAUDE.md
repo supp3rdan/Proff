@@ -133,6 +133,9 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 | Esc deixava listener e `confirmar()`/`perguntar()` pendurados; Esc fechava todos os modais | listener por janela; promessa só resolvia pelos botões | pilha `criarPilha`, `aoFechar` (resolva a promessa ANTES de `j.fechar()`) |
 | Desafio com campo vazio valia 0; clique sem resposta não dizia nada | `Number('')` é 0 | `lerNumeroDigitado` + `mensagemDeEntradaInvalida`; ponto só no acerto de primeira, dito na tela |
 | Aulas de mesmo título e dia dividiam o progresso do aluno | chave `título:data` | `chaveDoProgresso` usa o link da aula |
+| Clique duplo em "Criar conta"/"link por e-mail" mandava 2 e-mails (estoura o SMTP grátis) | botões do login livres durante o pedido | `travar()` em `telaLogin` (um pedido por vez; e-mail aparado) |
+| Trocar questão/criar versões A-B/adicionar do banco: a aba Correção seguia mostrando a correção apagada no servidor | estado local não limpo; sem aviso | `perdasAoMudarGabarito` + `confirmarPerdas`; zerar `estado.correcao` e `t.rascunhoCorrecao` |
+| Leitor de tela relia a página inteira a cada redesenho | `aria-live` na `<main>` | sem `aria-live` na main (avisos usam `role="status"`); link "Pular para o conteúdo" foca `#app` por JS (href `#app` trocaria a rota) |
 | Validador de datas ignorava frases com "ac" ("aconteceu") | regex `a\.?\s?C` com `i` | exigir `a.C.` com pontos e `\b` |
 
 **Armadilhas**

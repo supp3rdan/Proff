@@ -33,8 +33,8 @@ function desenharMenu() {
   const secao = location.hash.split('/')[1] || 'aulas';
   const atual = `#/${{ aula: 'aulas', turma: 'turmas', sequencia: 'bimestre' }[secao] || secao}`;
   substituir(menu,
-    el('nav', { classe: 'menu-principal', 'aria-label': 'Menu' }, ITENS_MENU.map(([href, texto]) =>
-      el('a', { href, texto, classe: atual === href ? 'ativo' : '' }))),
+    el('div', { classe: 'menu-principal' }, ITENS_MENU.map(([href, texto]) =>
+      el('a', { href, texto, classe: atual === href ? 'ativo' : '', 'aria-current': atual === href ? 'page' : null }))),
     el('div', { classe: 'usuario' }, [
       el('span', { classe: 'meta', texto: nomeUsuario() }),
       sessao.supabase ? botao('Senha', () => abrirDefinirSenha(), 'botao botao-pequeno') : null,
@@ -102,6 +102,8 @@ async function rotear() {
 // impressão: só o documento escolhido (plano, prova ou gabarito)
 window.addEventListener('afterprint', () => delete document.body.dataset.imprimir);
 window.addEventListener('hashchange', rotear);
+// "Pular para o conteúdo": foca a área principal sem trocar o #hash (a navegação do app usa o hash)
+document.querySelector('.pular')?.addEventListener('click', (e) => { e.preventDefault(); app.focus(); });
 
 (async () => {
   try {

@@ -877,3 +877,14 @@ test('aula interativa: número digitado, retorno do desafio, pares, chave do pro
   assert.ok(!/^export /m.test(html), 'nenhum export solto dentro do <script>');
   assert.ok(html.indexOf('function limitesDoGrafico') < html.indexOf('chaveDoProgresso(DADOS)'), 'regras vêm antes do runtime');
 });
+
+test('mudar o gabarito: lista o que será apagado (versões A/B e correção em lote) para avisar o professor', async () => {
+  const { perdasAoMudarGabarito } = await import('../public/core/correcao.js');
+  assert.deepEqual(perdasAoMudarGabarito({}), []);
+  assert.deepEqual(perdasAoMudarGabarito(undefined), []);
+  assert.deepEqual(perdasAoMudarGabarito({ versoes: { A: [], B: [] } }), ['as versões A e B']);
+  assert.deepEqual(perdasAoMudarGabarito({ correcao: { alunos: [{ nome: 'Ana' }] } }), ['a correção em lote']);
+  assert.deepEqual(perdasAoMudarGabarito({ correcao: { alunos: [] } }), [], 'correção vazia não conta');
+  assert.deepEqual(perdasAoMudarGabarito({ correcao: null, versoes: null }), []);
+  assert.deepEqual(perdasAoMudarGabarito({ versoes: { A: [] }, correcao: { alunos: [{}] } }), ['as versões A e B', 'a correção em lote']);
+});

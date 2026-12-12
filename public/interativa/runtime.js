@@ -587,8 +587,12 @@
     const form = el('form', {}, [el('label', { classe: 'rotulo-campo', for: idApelido, texto: 'Seu nome ou apelido' }), apelido, enviar]);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!apelido.value.trim()) return apelido.focus();
+      if (!apelido.value.trim()) {
+        aviso.replaceChildren(el('p', { classe: 'feedback nao', role: 'alert', texto: 'Escreva seu nome ou apelido para o professor saber de quem é o resultado.' }));
+        return apelido.focus();
+      }
       enviar.disabled = true;
+      enviar.textContent = 'Enviando…';
       try {
         const r = await fetch(DADOS.envio.url, {
           method: 'POST',
@@ -600,7 +604,10 @@
         area.replaceChildren(el('p', { classe: 'feedback ok', texto: '✅ Resultado enviado! Seu professor vai ver como foi a turma.' }));
       } catch (erro) {
         enviar.disabled = false;
-        aviso.replaceChildren(el('p', { classe: 'feedback nao', texto: `Não foi possível enviar (${erro.message}). Tente de novo.` }));
+        enviar.textContent = 'Enviar ao professor';
+        // sem internet o navegador diz "Failed to fetch" (em inglês): troca por uma frase que o aluno entende
+        const motivo = erro instanceof TypeError ? 'sem conexão com a internet' : erro.message;
+        aviso.replaceChildren(el('p', { classe: 'feedback nao', role: 'alert', texto: `Não foi possível enviar (${motivo}). Confira a internet e tente de novo.` }));
       }
     });
     area.replaceChildren(el('h3', { texto: '📨 Envie seu resultado ao professor' }), el('p', { texto: 'Só o seu apelido e a sua pontuação são enviados.' }), form, aviso);
