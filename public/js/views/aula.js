@@ -8,6 +8,7 @@ import {
   renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { progressoDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
 import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, perdasAoMudarGabarito, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
@@ -128,8 +129,16 @@ export async function telaAula(alvo, aulaId, ctx) {
   function desenharProgresso() {
     const ativas = t.tarefas.filter((x) => ['pendente', 'rodando'].includes(x.status) || x._recente);
     if (!ativas.length) return substituir(progresso);
-    substituir(progresso, ...ativas.map((tarefa) => el('div', { classe: 'cartao' }, [
+    substituir(progresso, ...ativas.map((tarefa) => {
+      const andamento = progressoDaTarefa(tarefa);
+      const rodando = ['pendente', 'rodando'].includes(tarefa.status);
+      return el('div', { classe: 'cartao' }, [
       el('strong', { texto: { plano: 'Gerando o plano de aula', slides: 'Gerando os slides', prova: 'Gerando a avaliação', interativa: 'Gerando a aula interativa' }[tarefa.tipo] }),
+      // progresso real (etapas concluídas) e tempo estimado pela média das etapas já feitas
+      rodando && andamento.total ? el('div', { classe: 'andamento' }, [
+        el('progress', { max: String(andamento.total), value: String(andamento.feitas), 'aria-label': `Progresso: ${andamento.feitas} de ${andamento.total} etapas` }),
+        el('span', { classe: 'meta', texto: andamento.texto }),
+      ]) : null,
       el('p', { classe: 'dica', texto: 'Pode fechar ou sair desta tela: a geração continua no servidor.' }),
       el('ol', { classe: 'progresso' }, tarefa.etapas.map((e) => el('li', { 'data-situacao': e.situacao }, [
         document.createTextNode(e.rotulo),
@@ -138,8 +147,12 @@ export async function telaAula(alvo, aulaId, ctx) {
       tarefa.status === 'erro' ? el('p', { classe: 'erro', texto: tarefa.erro || 'Algumas etapas falharam.' }) : null,
       // as partes prontas ficam; tentar de novo gera só o que falhou (com outro provedor de IA, se o primeiro estiver fora)
       tarefa.status === 'erro' && !ativa(tarefa.tipo) ? botao('Tentar novamente', ocupado('Iniciando…', () => { tarefa._recente = false; return gerar(tarefa.tipo); }), 'botao botao-primario') : null,
-    ])));
+    ]);
+    }));
   }
+  // o tempo estimado anda sozinho entre uma atualização e outra da tarefa
+  const relogio = setInterval(() => { if (t.tarefas.some((x) => ['pendente', 'rodando'].includes(x.status))) desenharProgresso(); }, 10000);
+  t.paradas.push(() => clearInterval(relogio));
 
   function acompanhar(tarefa) {
     t.tarefas = [...t.tarefas.filter((x) => x.id !== tarefa.id), tarefa];

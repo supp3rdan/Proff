@@ -487,3 +487,18 @@ test('slides fora de Matemática passam pela revisão de fatos e anacronismos (e
   assert.ok(!rm.tarefa.etapas.some((e) => e.id === 'revisao-factual'), 'Matemática: sem a etapa');
   await esperarTarefa(lia, rm.tarefa.id);
 });
+
+test('GET turmas conta as aulas por turma sem listar as aulas', async () => {
+  const mel = await login('mel@escola.br');
+  const t1 = (await chamar('POST', 'turmas', { token: mel, corpo: { nome: '8º A', etapa: 'fundamental', serie: 8 } })).dados.turma;
+  const t2 = (await chamar('POST', 'turmas', { token: mel, corpo: { nome: '8º B', etapa: 'fundamental', serie: 8 } })).dados.turma;
+  for (const turma of [t1.id, t1.id, null]) {
+    const r = (await chamar('POST', 'aulas', { token: mel, corpo: { etapa: 'fundamental', serie: '8', materia: 'ciencias', assunto: 'Energia', turma_id: turma } })).dados;
+    await esperarTarefa(mel, r.tarefa.id);
+  }
+  const { turmas } = (await chamar('GET', 'turmas', { token: mel })).dados;
+  assert.deepEqual(turmas.map((t) => [t.nome, t.aulas]).sort(), [['8º A', 2], ['8º B', 0]]);
+  const lista = (await chamar('GET', 'aulas', { token: mel })).dados.aulas;
+  assert.ok(lista.every((a) => a.tem.plano && a.estado === undefined), 'lista com selos e sem o estado');
+  assert.ok(!t2.aulas);
+});

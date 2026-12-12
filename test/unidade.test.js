@@ -1120,3 +1120,37 @@ test('revisarSlides: usa outro provedor, marca os slides e não derruba a geraç
     console.warn = avisar;
   }
 });
+
+test('listas leves: selos da aula pelos campos resumidos do JSON (sem baixar o estado) e campos de consulta', async () => {
+  const { resumoAula, CAMPOS_RESUMO_ESTADO } = await import('../lib/db.js');
+  // Supabase: só os caminhos resumidos chegam
+  const linha = { id: 'a', titulo: 'T', r_plano: 'Problematização', r_slides: 'capa', r_prova: null, r_quiz: null, r_vf: 'true' };
+  const r = resumoAula(linha);
+  assert.deepEqual(r.tem, { plano: true, slides: true, prova: false, interativa: true });
+  assert.ok(!('r_plano' in r) && !('r_vf' in r), 'campos auxiliares não vazam para a API');
+  assert.equal(r.estado, undefined);
+  // memória: continua usando o estado
+  assert.deepEqual(resumoAula({ id: 'b', estado: { plano: {}, slides: { slides: [] }, prova: {}, interativa: {} } }).tem, { plano: true, slides: false, prova: true, interativa: false });
+  // os caminhos pedem só um valor pequeno de cada parte (nunca a coluna `estado` inteira)
+  assert.ok(!/(^|,\s*)estado(\s*,|$)/.test(CAMPOS_RESUMO_ESTADO));
+  for (const c of CAMPOS_RESUMO_ESTADO.split(', ')) assert.match(c, /^r_\w+:estado->[\w\->]+->>\w+$/, c);
+});
+
+test('progresso da geração: etapa atual, fração e tempo estimado pela média das etapas', async () => {
+  const { progressoDaTarefa } = await import('../public/core/assincrono.js');
+  const agora = Date.parse('2026-12-12T12:00:00Z');
+  const tarefa = (feitas, total, segundos, erro = 0) => ({
+    criado_em: new Date(agora - segundos * 1000).toISOString(),
+    etapas: Array.from({ length: total }, (_, i) => ({ situacao: i < feitas ? 'pronto' : i < feitas + erro ? 'erro' : 'aguardando' })),
+  });
+  const inicio = progressoDaTarefa(tarefa(0, 10, 1), agora);
+  assert.equal(inicio.texto, 'Etapa 1 de 10 · faltam cerca de 4 min', 'sem histórico: 25 s por etapa');
+  const meio = progressoDaTarefa(tarefa(4, 10, 100), agora);
+  assert.equal(meio.restanteSeg, 150, '25 s de média x 6 etapas');
+  assert.equal(meio.fracao, 0.4);
+  assert.match(progressoDaTarefa(tarefa(9, 10, 180), agora).texto, /falta menos de 1 min$/);
+  assert.equal(progressoDaTarefa(tarefa(10, 10, 200), agora).texto, 'Etapa 10 de 10', 'concluída: sem estimativa');
+  assert.equal(progressoDaTarefa(tarefa(3, 5, 30, 1), agora).feitas, 4, 'etapa com erro conta como concluída');
+  assert.equal(progressoDaTarefa({}, agora).texto, '');
+  assert.equal(progressoDaTarefa(tarefa(2, 4, 2), agora).restanteSeg, 6, 'média mínima de 3 s por etapa');
+});

@@ -438,8 +438,8 @@ rota('GET', 'uso', async ({ usuario }) => {
 });
 
 rota('GET', 'turmas', async ({ usuario }) => {
-  const [turmas, aulas] = await Promise.all([db.listarTurmas(usuario.id), db.listarAulas(usuario.id)]);
-  return { turmas: turmas.map((t) => ({ ...t, aulas: aulas.filter((a) => a.turma_id === t.id).length })) };
+  const [turmas, porTurma] = await Promise.all([db.listarTurmas(usuario.id), db.contarAulasPorTurma(usuario.id)]);
+  return { turmas: turmas.map((t) => ({ ...t, aulas: porTurma[t.id] || 0 })) };
 });
 
 rota('POST', 'turmas', async ({ usuario, corpo }) => ({

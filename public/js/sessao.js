@@ -209,6 +209,7 @@ export function telaLogin(alvo, aoEntrar) {
  * Acompanha uma tarefa até terminar: tempo real (Supabase) + consulta a cada 3 s.
  * Chama aoAtualizar(tarefa) a cada mudança. Devolve uma função para parar.
  */
+let canaisCriados = 0;
 export function acompanharTarefa(tarefaId, aoAtualizar) {
   let parado = false;
   let canal = null;
@@ -242,15 +243,23 @@ export function acompanharTarefa(tarefaId, aoAtualizar) {
   const intervalo = setInterval(consultar, 3000);
   consultar();
   if (sessao.supabase) {
-    canal = sessao.supabase
-      .channel(`tarefa-${tarefaId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tarefas', filter: `id=eq.${tarefaId}` }, (p) => entregar(p.new))
-      .subscribe();
+    // nome único por acompanhamento: o supabase-js reaproveita canais de mesmo nome, e acompanhar a mesma tarefa de
+    // novo (abrir a aula, sair e voltar) dava "Cannot add postgres_changes callbacks … after subscribe()" e travava
+    // a tela em "Aguarde…". Se o realtime falhar, o polling de 3 s continua sozinho.
+    try {
+      canal = sessao.supabase
+        .channel(`tarefa-${tarefaId}-${++canaisCriados}`)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tarefas', filter: `id=eq.${tarefaId}` }, (p) => entregar(p.new))
+        .subscribe();
+    } catch (erro) {
+      console.warn('[realtime] indisponível, seguindo só com o polling:', erro.message);
+      canal = null;
+    }
   }
   function parar() {
     parado = true;
     clearInterval(intervalo);
-    if (canal) sessao.supabase.removeChannel(canal);
+    if (canal) Promise.resolve().then(() => sessao.supabase.removeChannel(canal)).catch(() => {}); // sair da tela nunca dá erro
   }
   return parar;
 }
