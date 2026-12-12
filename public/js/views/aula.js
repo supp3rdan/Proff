@@ -4,7 +4,7 @@
 import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
-  el, $, substituir, botao, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
+  el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
   renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
@@ -263,8 +263,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     };
     return el('div', { classe: 'avaliacao-conteudo' }, [
       el('span', { texto: 'Este conteúdo ficou bom?' }),
-      botao('👍', () => enviar(1), `botao-icone ${atual === 1 ? 'marcado' : ''}`),
-      botao('👎', () => enviar(-1), `botao-icone ${atual === -1 ? 'marcado' : ''}`),
+      rotular(botao('👍', () => enviar(1), `botao-icone ${atual === 1 ? 'marcado' : ''}`), 'Gostei deste conteúdo', atual === 1),
+      rotular(botao('👎', () => enviar(-1), `botao-icone ${atual === -1 ? 'marcado' : ''}`), 'Não gostei deste conteúdo', atual === -1),
       el('small', { classe: 'dica', texto: 'Planos bem avaliados viram exemplo para as próximas aulas.' }),
     ]);
   }
@@ -425,8 +425,8 @@ export async function telaAula(alvo, aulaId, ctx) {
           el('figcaption', {}, [
             el('div', { classe: 'acoes-slide' }, [
               el('strong', { texto: `${i + 1}` }),
-              editavel ? botao('✏️', () => editarSlide(i), 'botao-icone') : null,
-              ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? botao('🔄', ocupado('⏳', () => refazerSlide(i)), 'botao-icone') : null,
+              editavel ? rotular(botao('✏️', () => editarSlide(i), 'botao-icone'), `Editar slide ${i + 1}`) : null,
+              ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? rotular(botao('🔄', ocupado('⏳', () => refazerSlide(i)), 'botao-icone'), `Refazer slide ${i + 1} com a IA`) : null,
             ]),
             s.revisao?.length ? el('div', { classe: 'revisar-slide', role: 'note' }, [
               el('strong', { texto: '⚠ Revisar' }),

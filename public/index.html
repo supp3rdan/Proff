@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- versão publicada (para suporte): fica fora da tela -->
+  <meta name="proff-versao" content="__VERSAO__">
   <title>Proff · Aulas e provas do 6º ano ao Ensino Médio</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -24,7 +26,7 @@
       </div>
     </a>
     <span class="grupo-status">
-      <span id="status-provedores" class="status"></span>
+      <span id="status-provedores" class="status" hidden></span>
       <span id="status-uso" class="status" hidden></span>
     </span>
   </header>
@@ -35,7 +37,7 @@
 
   <footer class="rodape">
     Conteúdo gerado por IA. Revise antes de usar em sala. · <a href="conheca/">Conheça o Proff</a> · <a href="chaves.html">Configuração e chaves de API</a>
-    <br><span class="versao">versão __VERSAO__</span>
+
   </footer>
 </body>
 </html>

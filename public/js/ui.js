@@ -44,6 +44,17 @@ export async function executarNoBotao(botao, textoCarregando, fn) {
   }
 }
 
+/**
+ * Botão só com ícone (✏️ 🔄 👍 👎 ✕): ganha nome para leitor de tela (aria-label) e dica ao passar o mouse (title).
+ * `marcado` (opcional) vira aria-pressed, para botões de alternar.
+ */
+export function rotular(b, nome, marcado) {
+  b.setAttribute('aria-label', nome);
+  b.title = nome;
+  if (marcado !== undefined) b.setAttribute('aria-pressed', String(Boolean(marcado)));
+  return b;
+}
+
 /** Manipulador de clique que protege o botão contra clique duplo: `botao('Salvar', ocupado('Salvando…', salvar))`. */
 export const ocupado = (textoCarregando, fn) => (evento) => executarNoBotao(evento.currentTarget, textoCarregando, () => fn(evento));
 
@@ -85,7 +96,7 @@ export function janela(titulo, conteudo, { acoes = [], larga = false, aoFechar =
   };
   item.fechar = fechar;
   const caixa = el('div', { classe: `modal ${larga ? 'modal-larga' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo }, [
-    el('div', { classe: 'modal-topo' }, [el('h2', { texto: titulo }), botao('✕', fechar, 'botao-icone')]),
+    el('div', { classe: 'modal-topo' }, [el('h2', { texto: titulo }), rotular(botao('✕', fechar, 'botao-icone'), 'Fechar')]),
     el('div', { classe: 'modal-corpo' }, conteudo),
     acoes.length ? el('div', { classe: 'modal-acoes' }, acoes) : null,
   ]);

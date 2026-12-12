@@ -20,6 +20,11 @@
   </header>
 
   <main class="guia">
+    <section class="cartao" aria-labelledby="titulo-situacao">
+      <h2 id="titulo-situacao">Situação agora</h2>
+      <p id="situacao-ia" role="status">Consultando o servidor…</p>
+    </section>
+
     <section class="cartao">
       <h2>Para que serve a chave?</h2>
       <p>
@@ -99,5 +104,18 @@
   <footer class="rodape">
     <a href="./">Voltar ao Proff</a>
   </footer>
+  <script type="module">
+    // detalhes técnicos que saíram do topo do app: ordem dos provedores de IA, limite diário e versão publicada
+    const alvo = document.getElementById('situacao-ia');
+    const versao = document.querySelector('meta[name="proff-versao"]')?.content || '__VERSAO__';
+    try {
+      const s = await (await fetch('/v1/status')).json();
+      alvo.textContent = s.provedores?.length
+        ? `IA configurada. Ordem de uso (se um falhar, passa ao próximo): ${s.provedores.join(' → ')}. Limite: ${s.limiteDiario} pedidos à IA por professor por dia (volta à meia-noite, horário de Manaus). Versão: ${versao}.`
+        : `Nenhuma chave de IA configurada no servidor: veja abaixo como configurar. Versão: ${versao}.`;
+    } catch {
+      alvo.textContent = 'Não foi possível consultar o servidor agora.';
+    }
+  </script>
 </body>
 </html>

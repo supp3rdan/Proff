@@ -101,7 +101,11 @@ after(async () => {
 });
 
 test('login no modo demo e selo de pedidos à IA', { skip: pular }, async () => {
-  assert.match(await pagina.locator('#status-uso').textContent(), /de 400 pedidos à IA hoje/);
+  // topo sem detalhe técnico: provedores e cota só aparecem quando há problema (detalhes em chaves.html)
+  assert.equal(await pagina.locator('#status-uso').isVisible(), false, 'cota folgada: sem selo');
+  assert.match(await pagina.locator('#status-uso').getAttribute('title'), /de 400 pedidos à IA hoje/);
+  assert.equal(await pagina.locator('#status-provedores').isVisible(), false, 'IA configurada: sem "IA: gemini → groq"');
+  assert.equal(await pagina.locator('footer').innerText().then((t) => /versão/i.test(t)), false, 'versão fora do rodapé');
   // primeiro acesso: biblioteca vazia mostra o guia de 3 passos
   await pagina.waitForSelector('text=Sua primeira aula em 3 passos');
   assert.equal(await pagina.locator('.passo-guia').count(), 3);
@@ -133,6 +137,10 @@ test('Fundamental (História 7º): plano, slides, avaliação, gabarito, correç
   assert.equal(await p.locator('.aviso-ia').count(), 1, 'aviso de conteúdo gerado por IA');
 
   await gerarParte(p, 'Slides', 'Gerar slides', 'Apresentar');
+  // botões de ícone com nome acessível
+  assert.equal(await p.getByRole('button', { name: 'Editar slide 3' }).count(), 1);
+  assert.equal(await p.getByRole('button', { name: 'Refazer slide 3 com a IA' }).count(), 1);
+  assert.equal(await p.getByRole('button', { name: 'Gostei deste conteúdo', exact: true }).count(), 1);
   const capa = p.locator('.miniatura-capa').first();
   assert.equal(await capa.locator('.capa-rotulo').textContent(), 'História');
   assert.equal(await capa.locator('.capa-pi').count(), 0, 'π só em Matemática');
@@ -256,6 +264,16 @@ test('planejamento anual e "Detalhar este bimestre"', { skip: pular }, async () 
   await p.waitForSelector('text=Sequência de aulas', { timeout: 30000 });
   assert.equal(await p.locator('text=Ver o planejamento anual de onde este bimestre saiu').count(), 1);
   await p.waitForSelector('text=Baixar .docx', { timeout: 30000 });
+});
+
+test('celular estreito (360 px): telas sem rolagem lateral', { skip: pular }, async () => {
+  const p360 = await novaPagina(await navegador.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }));
+  await entrar(p360, 'e2e@escola.br');
+  for (const rota of ['#/aulas', '#/nova', '#/bimestre', '#/turmas', '#/banco', '#/comunidade']) {
+    await p360.goto(`${base}/${rota}`);
+    await p360.waitForTimeout(500);
+    assert.equal(await p360.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${rota} em 360 px`);
+  }
 });
 
 test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de 44 px', { skip: pular }, async () => {

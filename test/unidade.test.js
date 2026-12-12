@@ -1165,3 +1165,23 @@ test('texto: contagem e plural concordam com o número ("1 criada", "2 criadas")
   assert.equal(plural(3, 'envio'), 'envios');
   assert.equal(plural('1', 'detalhado'), 'detalhado');
 });
+
+test('topo discreto: selo de uso só quando a cota está acabando; botões de ícone com nome acessível', async () => {
+  const { seloDeUso } = await import('../public/core/texto.js');
+  assert.equal(seloDeUso({ restantes: 364, limite: 400 }).mostrar, false, 'cota folgada: nada no topo');
+  assert.equal(seloDeUso({ restantes: 61, limite: 400 }).mostrar, false);
+  const pouco = seloDeUso({ restantes: 45, limite: 400 });
+  assert.deepEqual([pouco.mostrar, pouco.alerta], [true, true]);
+  assert.equal(pouco.texto, 'Restam cerca de 4 gerações hoje');
+  assert.equal(seloDeUso({ restantes: 5, limite: 400 }).texto, 'Restam cerca de 1 geração hoje');
+  assert.match(seloDeUso({ restantes: 0, limite: 400 }).texto, /atingido/);
+  const { rotular } = await import('../public/js/ui.js');
+  const atributos = {};
+  const b = rotular({ setAttribute: (k, v) => { atributos[k] = v; } }, 'Editar slide 3');
+  assert.equal(atributos['aria-label'], 'Editar slide 3');
+  assert.equal(b.title, 'Editar slide 3');
+  assert.equal(atributos['aria-pressed'], undefined, 'sem estado: não é botão de alternar');
+  const at2 = {};
+  rotular({ setAttribute: (k, v) => { at2[k] = v; } }, 'Gostei deste conteúdo', true);
+  assert.equal(at2['aria-pressed'], 'true');
+});

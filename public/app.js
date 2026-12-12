@@ -4,6 +4,7 @@
 import { iniciarSessao, telaLogin, sair, sessao, nomeUsuario, abrirDefinirSenha } from './js/sessao.js?v=__VERSAO__';
 import { el, $, substituir, botao, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
 import { get } from './js/api.js?v=__VERSAO__';
+import { seloDeUso } from './core/texto.js?v=__VERSAO__';
 import { telaAula } from './js/views/aula.js?v=__VERSAO__';
 import {
   telaNovaAula, telaAulas, telaTurmas, telaPainelTurma, telaBimestre, telaSequencia, telaBanco, telaComunidade,
@@ -59,10 +60,12 @@ export async function atualizarUso() {
   if (!sessao.usuario) return (selo.hidden = true);
   try {
     const u = await get('uso');
-    selo.textContent = `${u.restantes} de ${u.limite} pedidos à IA hoje`;
-    selo.title = 'Cada geração faz vários pedidos à IA (um por etapa). O limite volta à meia-noite (horário de Manaus).';
-    selo.classList.toggle('status-alerta', u.restantes < Math.min(40, u.limite * 0.1));
-    selo.hidden = false;
+    // discreto: só aparece quando a cota do dia está acabando (detalhe técnico fica no título do selo)
+    const s = seloDeUso(u);
+    selo.textContent = s.texto;
+    selo.title = `${u.restantes} de ${u.limite} pedidos à IA hoje (cada geração faz vários pedidos). O limite volta à meia-noite (horário de Manaus).`;
+    selo.classList.toggle('status-alerta', s.alerta);
+    selo.hidden = !s.mostrar;
   } catch {
     selo.hidden = true;
   }
@@ -119,8 +122,11 @@ document.querySelector('.pular')?.addEventListener('click', (e) => { e.preventDe
   try {
     await iniciarSessao(rotear);
     const s = sessao.status;
-    $('#status-provedores').textContent = s.provedores.length ? `IA: ${s.provedores.join(' → ')}` : 'IA não configurada';
-    $('#status-provedores').classList.toggle('status-alerta', !s.provedores.length);
+    // só avisa quando a IA não está configurada; os provedores ficam na página de configuração (chaves.html)
+    const statusIa = $('#status-provedores');
+    statusIa.textContent = s.provedores.length ? '' : 'IA não configurada';
+    statusIa.hidden = Boolean(s.provedores.length);
+    statusIa.classList.toggle('status-alerta', !s.provedores.length);
     if (s.autenticacao === 'demo') $('#faixa-demo').hidden = false;
   } catch (erro) {
     aviso('Não foi possível falar com o servidor.', 'erro');

@@ -137,6 +137,6 @@ html, body.apresentacao { margin: 0; height: 100%; background: #0f2236; overflow
   margin-top: .8em; background: #fdf1e6; border-left: 10px solid var(--laranja); border-radius: 14px; padding: .45em 1em;
 }
 .apresentacao .destaque strong {
-  display: block; color: var(--laranja); font-size: .5em; letter-spacing: .1em; text-transform: uppercase;
+  display: block; color: #9a4d0b; font-size: .5em; letter-spacing: .1em; text-transform: uppercase; /* laranja de texto: contraste ≥ 7:1 no creme */
 }
 .apresentacao .destaque p { margin: .15em 0 0; font-weight: 600; }
