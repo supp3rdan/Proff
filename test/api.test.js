@@ -502,3 +502,21 @@ test('GET turmas conta as aulas por turma sem listar as aulas', async () => {
   assert.ok(lista.every((a) => a.tem.plano && a.estado === undefined), 'lista com selos e sem o estado');
   assert.ok(!t2.aulas);
 });
+
+test('editar plano: habilidades da BNCC só da lista oficial da série, com o texto oficial', async () => {
+  const nei = await login('nei@escola.br');
+  const r = (await chamar('POST', 'aulas', { token: nei, corpo: { etapa: 'fundamental', serie: '7', materia: 'historia', habilidades: ['EF07HI06'], assunto: 'Grandes navegações' } })).dados;
+  await esperarTarefa(nei, r.tarefa.id);
+  const aula = (await chamar('GET', `aulas/${r.aula.id}`, { token: nei })).dados.aula;
+  const plano = { ...aula.estado.plano, habilidades_bncc: [{ codigo: 'EF07HI02' }, { codigo: 'ef07hi03' }, { codigo: 'EF00XX00' }, { codigo: 'EF08HI01' }, { codigo: 'EF07HI04' }, { codigo: 'EF07HI05' }] };
+  const salva = (await chamar('PATCH', `aulas/${r.aula.id}`, { token: nei, corpo: { plano } })).dados.aula;
+  const codigos = salva.estado.plano.habilidades_bncc.map((h) => h.codigo);
+  assert.deepEqual(codigos, ['EF07HI02', 'EF07HI03', 'EF07HI04'], 'inventada e de outra série saem; até 3');
+  assert.match(salva.estado.plano.habilidades_bncc[0].descricao, /^Identificar conexões e interações/, 'texto oficial da EF07HI02');
+  assert.deepEqual(salva.habilidades, codigos, 'coluna habilidades acompanha (filtros e banco)');
+  // sem o campo: as habilidades não mudam
+  const semCampo = { ...salva.estado.plano };
+  delete semCampo.habilidades_bncc;
+  const de = (await chamar('PATCH', `aulas/${r.aula.id}`, { token: nei, corpo: { plano: { ...semCampo, titulo: 'Outro título' } } })).dados.aula;
+  assert.equal(de.titulo, 'Outro título');
+});

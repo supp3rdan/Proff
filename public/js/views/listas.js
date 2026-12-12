@@ -11,6 +11,7 @@ import {
   montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
 import { criarContadorDeRequisicoes, estagioDaTarefa, preenchido as temTexto } from '../../core/assincrono.js?v=__VERSAO__';
+import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
 import {
   ETAPAS, etapaPorId, etapaDaSerie, rotuloSerie, nomeMateria, materiaNaEtapa, parteDisponivel, partesEmPreparo, MATERIA_PADRAO,
@@ -326,7 +327,7 @@ export async function telaTurmas(alvo) {
       if (!turmas.length) return substituir(lista, vazio('Nenhuma turma ainda. Cadastre acima para organizar as aulas e ver o desempenho dos alunos.'));
       substituir(lista, ...turmas.map((t) => el('div', { classe: 'cartao' }, [
         el('h3', { texto: t.nome }),
-        el('p', { classe: 'meta', texto: `${rotuloSerie(t.serie)} · ${t.ano_letivo} · ${t.aulas} aula${t.aulas === 1 ? '' : 's'}` }),
+        el('p', { classe: 'meta', texto: `${rotuloSerie(t.serie)} · ${t.ano_letivo} · ${contagem(t.aulas, 'aula')}` }),
         t.materias?.length ? el('p', { classe: 'meta', texto: t.materias.map((m) => nomeMateria(m, t.etapa)).join(', ') }) : null,
         el('div', { classe: 'acoes acoes-esquerda' }, [
           el('a', { classe: 'botao botao-primario', href: `#/turma/${t.id}`, texto: 'Ver desempenho' }),
@@ -379,8 +380,8 @@ export async function telaPainelTurma(alvo, turmaId) {
       el('h1', { texto: turma.nome }),
       el('p', { classe: 'meta', texto: `${rotuloSerie(turma.serie)} · ${turma.ano_letivo}${turma.materias?.length ? ` · ${turma.materias.map((m) => nomeMateria(m, turma.etapa)).join(', ')}` : ''}` }),
       el('div', { classe: 'numeros' }, [
-        el('div', { classe: 'numero' }, [el('strong', { texto: String(aulas.length) }), el('span', { texto: 'aulas' })]),
-        el('div', { classe: 'numero' }, [el('strong', { texto: String(comEnvios.reduce((s, a) => s + a.resumo.envios, 0)) }), el('span', { texto: 'envios dos alunos' })]),
+        el('div', { classe: 'numero' }, [el('strong', { texto: String(aulas.length) }), el('span', { texto: plural(aulas.length, 'aula') })]),
+        (() => { const n = comEnvios.reduce((s, a) => s + a.resumo.envios, 0); return el('div', { classe: 'numero' }, [el('strong', { texto: String(n) }), el('span', { texto: `${plural(n, 'envio')} dos alunos` })]); })(),
         el('div', { classe: 'numero' }, [el('strong', { texto: pct(media) }), el('span', { texto: 'média de acertos' })]),
       ]),
       aulas.length ? el('div', { classe: 'cartao' }, [
@@ -459,8 +460,8 @@ export async function telaBimestre(alvo) {
         el('span', { classe: 'meta', texto: `${rotuloAula(s)}${ehAnual(s) ? ' · ano letivo' : s.bimestre ? ` · ${s.bimestre}º bimestre` : ''}` }),
         el('h3', { texto: s.titulo || 'Gerando…' }),
         el('p', { classe: 'meta', texto: ehAnual(s)
-          ? `4 bimestres · ${Object.keys(s.detalhes?.bimestres_criados || {}).length} detalhados`
-          : `${s.itens.length || s.quantidade} aulas · ${s.itens.filter((i) => i.aula_id).length} criadas` }),
+          ? `4 bimestres · ${contagem(Object.keys(s.detalhes?.bimestres_criados || {}).length, 'detalhado')}`
+          : `${contagem(s.itens.length || s.quantidade, 'aula')} · ${contagem(s.itens.filter((i) => i.aula_id).length, 'criada')}` }),
       ])));
     } catch (erro) {
       mostrarErro(lista, erro);

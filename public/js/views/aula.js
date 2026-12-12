@@ -8,6 +8,7 @@ import {
   renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { progressoDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
@@ -62,7 +63,9 @@ export async function telaAula(alvo, aulaId, ctx) {
   // ---------- estrutura da tela ----------
   const progresso = el('div', { classe: 'progresso-aula' });
   const conteudo = el('div', { classe: 'painel cartao' });
-  const abas = el('nav', { classe: 'abas', role: 'tablist' });
+  const abas = el('nav', { classe: 'abas', role: 'tablist', 'aria-label': 'Partes da aula' });
+  // no celular, as 7 abas viram uma lista de escolha (não cabem na largura)
+  const abasCelular = el('div', { classe: 'abas-celular' });
 
   function desenharTudo() {
     const a = t.aula;
@@ -80,15 +83,15 @@ export async function telaAula(alvo, aulaId, ctx) {
         el('div', { classe: 'controles-aula' }, [
           campo('Turma', seletorTurma()),
           campo('Bimestre', seletorBimestre()),
-          el('div', { classe: 'acoes' }, [
-            botao('Criar versão…', criarVersao),
-            botao('Excluir', ocupado('Excluindo…', excluir), 'botao botao-perigo'),
-          ]),
+          el('div', { classe: 'acoes' }, [botao('Criar versão…', criarVersao)]),
+          // ação destrutiva longe das outras, menor e sempre com confirmação
+          el('div', { classe: 'zona-perigo' }, botao('Excluir aula', ocupado('Excluindo…', excluir), 'botao botao-pequeno botao-perigo')),
         ]),
       ]),
       el('p', { classe: 'aviso aviso-ia', role: 'note', texto: AVISO_IA }),
       progresso,
       abas,
+      abasCelular,
       conteudo
     );
     desenharAbas();
@@ -123,6 +126,9 @@ export async function telaAula(alvo, aulaId, ctx) {
       b.setAttribute('aria-selected', String(t.aba === id));
       return b;
     }));
+    const escolha = seletor(ABAS.map(([id, rotulo]) => [id, disponivel(id) ? rotulo : `${rotulo} (em breve)`]), t.aba);
+    escolha.addEventListener('change', () => { t.aba = escolha.value; desenharAbas(); desenharAba(); });
+    substituir(abasCelular, campo('Parte da aula', escolha));
   }
 
   // ---------- progresso das tarefas ----------
@@ -287,7 +293,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       : null;
     anexar(conteudo,
       barraAcoes(
-        botao('✏️ Editar plano', editarPlano),
+        botao('✏️ Editar plano', ocupado('Abrindo…', editarPlano)),
         botao('Imprimir / PDF', () => imprimir('plano')),
         botaoCabecalho(),
         ativa('plano') ? null : botao('Gerar outro plano', ocupado('Iniciando…', () => gerar('plano', true))),
@@ -313,8 +319,28 @@ export async function telaAula(alvo, aulaId, ctx) {
     );
   }
 
-  function editarPlano() {
+  async function editarPlano() {
     const p = structuredClone(estado().plano);
+    // habilidades editáveis: só da lista oficial da matéria na série (o servidor confere de novo)
+    let oficiais = [];
+    try {
+      oficiais = (await get(`bncc?materia=${encodeURIComponent(materia())}&serie=${encodeURIComponent(t.aula.serie)}`)).habilidades || [];
+    } catch { /* sem a lista, as habilidades ficam como estão */ }
+    const escolhidas = new Set((p.habilidades_bncc || []).map((h) => h.codigo));
+    const MAX_HABILIDADES = 3;
+    const caixasBncc = oficiais.map((h) => {
+      const caixa = el('input', { type: 'checkbox', value: h.codigo, checked: escolhidas.has(h.codigo) ? 'checked' : null });
+      return { caixa, rotulo: el('label', { classe: 'habilidade-opcao', title: h.texto }, [caixa, el('span', {}, [el('strong', { texto: h.codigo }), ` ${h.resumo || h.texto}`])]) };
+    });
+    const limitarBncc = () => {
+      const n = caixasBncc.filter((x) => x.caixa.checked).length;
+      for (const x of caixasBncc) x.caixa.disabled = !x.caixa.checked && n >= MAX_HABILIDADES;
+    };
+    caixasBncc.forEach((x) => x.caixa.addEventListener('change', limitarBncc));
+    limitarBncc();
+    const blocoBncc = oficiais.length
+      ? el('fieldset', { classe: 'campo grupo-habilidades' }, [el('legend', { texto: `Habilidades da BNCC (até ${MAX_HABILIDADES}, lista oficial da série)` }), el('div', { classe: 'lista-habilidades' }, caixasBncc.map((x) => x.rotulo))])
+      : null;
     const linhas = (v) => (v || []).join('\n');
     const area = (v, rows = 3) => el('textarea', { rows }, []).valueOf();
     const c = {
@@ -341,6 +367,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     });
     const j = janela('Editar plano de aula', [
       campo('Título', c.titulo), campo('Duração', c.duracao),
+      blocoBncc,
       campo('Objetivos (um por linha)', c.objetivos), campo('Conhecimentos prévios (um por linha)', c.previos), campo('Recursos (um por linha)', c.recursos),
       el('h3', { texto: 'Etapas' }),
       ...etapas.map(({ e, tempo, desc }) => el('fieldset', { classe: 'etapa-edicao' }, [el('legend', { texto: e.nome }), campo('Tempo', tempo), campo('Como fazer', desc)])),
@@ -353,6 +380,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           ...p, titulo: c.titulo.value.trim(), duracao: c.duracao.value.trim(), objetivos: separar(c.objetivos.value),
           conhecimentos_previos: separar(c.previos.value), recursos: separar(c.recursos.value), avaliacao: c.avaliacao.value.trim(),
           tarefa_casa: c.tarefa.value.trim(), adaptacoes: c.adaptacoes.value.trim(),
+          ...(oficiais.length ? { habilidades_bncc: caixasBncc.filter((x) => x.caixa.checked).map((x) => ({ codigo: x.caixa.value })) } : {}),
           etapas: etapas.map(({ e, tempo, desc }) => ({ ...e, duracao: tempo.value.trim(), descricao: desc.value.trim() })),
         };
         try {
@@ -726,7 +754,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const barra = (p) => el('span', { classe: 'barra-acerto', role: 'img', 'aria-label': `${pct(p)} de acerto` }, el('span', { style: `width:${Math.round((p || 0) * 100)}%`, classe: p != null && p < CORTE_REFORCO ? 'abaixo' : '' }));
     anexar(conteudo, // anexar(): a ação de reforço é opcional (append(null) escreveria "null")
       el('div', { classe: 'numeros' }, [
-        el('div', { classe: 'numero' }, [el('strong', { texto: String(r.alunos.length) }), el('span', { texto: 'alunos corrigidos' })]),
+        el('div', { classe: 'numero' }, [el('strong', { texto: String(r.alunos.length) }), el('span', { texto: `${plural(r.alunos.length, 'aluno corrigido', 'alunos corrigidos')}` })]),
         el('div', { classe: 'numero' }, [el('strong', { texto: pct(r.media) }), el('span', { texto: 'média de acertos' })]),
         el('div', { classe: 'numero' }, [el('strong', { texto: String(r.grupoReforco.length) }), el('span', { texto: `abaixo de ${Math.round(CORTE_REFORCO * 100)}%` })]),
       ]),
@@ -894,7 +922,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       if (!r.envios) return substituir(area, vazio('Nenhum aluno enviou resultados ainda.'));
       substituir(area,
         el('div', { classe: 'numeros' }, [
-          el('div', { classe: 'numero' }, [el('strong', { texto: String(r.envios) }), el('span', { texto: 'envios' })]),
+          el('div', { classe: 'numero' }, [el('strong', { texto: String(r.envios) }), el('span', { texto: plural(r.envios, 'envio') })]),
           el('div', { classe: 'numero' }, [el('strong', { texto: `${Math.round(r.media * 100)}%` }), el('span', { texto: 'média de acertos' })]),
         ]),
         r.mais_errados.length ? el('div', {}, [
@@ -944,7 +972,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   async function excluir() {
-    if (!(await confirmar('Excluir esta aula? Os resultados dos alunos também serão apagados.', 'Excluir'))) return;
+    if (!(await confirmar(`Excluir a aula "${t.aula.titulo || t.aula.assunto}"? O plano, os slides, a avaliação e os resultados dos alunos serão apagados e não dá para desfazer.`, 'Excluir definitivamente'))) return;
     try {
       await del(`aulas/${t.aula.id}`);
       aviso('Aula excluída.');

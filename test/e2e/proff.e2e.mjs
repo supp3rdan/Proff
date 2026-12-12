@@ -59,7 +59,7 @@ async function entrar(p, email) {
   await p.goto(base);
   await p.getByLabel(/e-mail/i).fill(email);
   await p.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await p.waitForSelector('text=Minhas aulas');
+  await p.waitForSelector('h1:text-is("Minhas aulas")');
 }
 
 async function novaAula(p, { etapa, serie, materia, assunto, habilidade }) {
@@ -272,6 +272,25 @@ test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de
     assert.equal(r.lateral, false, `${rota}: rolagem lateral`);
     assert.deepEqual(r.pequenos, [], `${rota}: alvos menores que 44 px`);
   }
+  // menu recolhido num botão com o nome da tela; abre e fecha
+  const menu = cel.locator('.botao-menu');
+  assert.equal(await menu.isVisible(), true);
+  assert.equal(await cel.locator('#itens-menu').isVisible(), false, 'menu recolhido');
+  await menu.click();
+  assert.equal(await cel.locator('#itens-menu').isVisible(), true);
+  assert.equal(await menu.getAttribute('aria-expanded'), 'true');
+  // aula no celular: partes da aula numa lista (sem abas cortadas) e "Excluir aula" separado
+  await cel.goto(`${base}/#/aulas`);
+  await cel.locator('.cartao-aula').first().click();
+  await cel.waitForSelector('.abas-celular select');
+  assert.equal(await cel.locator('.abas').isVisible(), false, 'abas escondidas no celular');
+  await cel.locator('.abas-celular select').selectOption('slides'); // a aula mais recente (Matemática) tem slides
+  await cel.waitForSelector('text=Baixar .pptx');
+  assert.equal(await cel.locator('.zona-perigo button', { hasText: 'Excluir aula' }).count(), 1);
+  assert.equal(await cel.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'aula sem rolagem lateral');
+  await cel.locator('.zona-perigo button').click();
+  assert.match(await cel.locator('.modal p').first().textContent(), /não dá para desfazer/);
+  await cel.getByRole('button', { name: 'Cancelar' }).click();
 });
 
 test('nenhum erro de JavaScript em nenhuma página', { skip: pular }, () => {

@@ -386,3 +386,22 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 /* progresso da geração com tempo estimado */
 .andamento { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
 .andamento progress { flex: 1 1 220px; height: 14px; accent-color: var(--azul); }
+
+/* celular: abas viram lista, menu recolhe, botões em grade, ação destrutiva separada */
+.abas-celular { display: none; margin-top: 16px; }
+.botao-menu { display: none; }
+.zona-perigo { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--borda); }
+@media (max-width: 640px) {
+  .abas { display: none; }
+  .abas-celular { display: block; }
+  .abas-celular select { width: 100%; }
+  .botao-menu { display: inline-flex; align-items: center; min-height: 44px; }
+  .barra-menu { flex-wrap: wrap; }
+  .menu-principal { display: none; width: 100%; flex-direction: column; gap: 2px; order: 3; }
+  .menu-principal.aberto { display: flex; }
+  .menu-principal a { padding: 10px 12px; }
+  .acoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); justify-content: stretch; }
+  .acoes .botao { width: 100%; justify-content: center; text-align: center; }
+  .controles-aula { min-width: 0; width: 100%; grid-template-columns: 1fr; }
+  .zona-perigo { justify-content: flex-start; }
+}

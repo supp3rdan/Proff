@@ -1154,3 +1154,14 @@ test('progresso da geração: etapa atual, fração e tempo estimado pela média
   assert.equal(progressoDaTarefa({}, agora).texto, '');
   assert.equal(progressoDaTarefa(tarefa(2, 4, 2), agora).restanteSeg, 6, 'média mínima de 3 s por etapa');
 });
+
+test('texto: contagem e plural concordam com o número ("1 criada", "2 criadas")', async () => {
+  const { contagem, plural } = await import('../public/core/texto.js');
+  assert.equal(contagem(1, 'criada'), '1 criada');
+  assert.equal(contagem(2, 'criada'), '2 criadas');
+  assert.equal(contagem(0, 'aula'), '0 aulas');
+  assert.equal(contagem(1, 'aluno corrigido', 'alunos corrigidos'), '1 aluno corrigido');
+  assert.equal(plural(1, 'envio'), 'envio');
+  assert.equal(plural(3, 'envio'), 'envios');
+  assert.equal(plural('1', 'detalhado'), 'detalhado');
+});

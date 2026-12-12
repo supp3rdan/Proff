@@ -32,9 +32,19 @@ function desenharMenu() {
   if (!sessao.usuario) return substituir(menu);
   const secao = location.hash.split('/')[1] || 'aulas';
   const atual = `#/${{ aula: 'aulas', turma: 'turmas', sequencia: 'bimestre' }[secao] || secao}`;
+  // no celular o menu recolhe num botão com o nome da tela atual (não quebra em várias linhas)
+  const itens = el('div', { classe: 'menu-principal', id: 'itens-menu' }, ITENS_MENU.map(([href, texto]) =>
+    el('a', { href, texto, classe: atual === href ? 'ativo' : '', 'aria-current': atual === href ? 'page' : null })));
+  const nomeAtual = ITENS_MENU.find(([href]) => href === atual)?.[1] || 'Menu';
+  const abrir = botao(`☰ ${nomeAtual}`, () => {
+    const aberto = itens.classList.toggle('aberto');
+    abrir.setAttribute('aria-expanded', String(aberto));
+  }, 'botao botao-menu');
+  abrir.setAttribute('aria-expanded', 'false');
+  abrir.setAttribute('aria-controls', 'itens-menu');
   substituir(menu,
-    el('div', { classe: 'menu-principal' }, ITENS_MENU.map(([href, texto]) =>
-      el('a', { href, texto, classe: atual === href ? 'ativo' : '', 'aria-current': atual === href ? 'page' : null }))),
+    abrir,
+    itens,
     el('div', { classe: 'usuario' }, [
       el('span', { classe: 'meta', texto: nomeUsuario() }),
       sessao.supabase ? botao('Senha', () => abrirDefinirSenha(), 'botao botao-pequeno') : null,

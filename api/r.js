@@ -10,7 +10,7 @@ import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
 import { resumirResultados } from '../lib/resultados.js';
-import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada } from '../public/core/gerador.js';
+import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada, conferirBncc, LIMITES } from '../public/core/gerador.js';
 import { lerRespostasEmLote, corrigirLote, resumoDaCorrecao, habilidadesDaTurma } from '../public/core/correcao.js';
 import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao } from '../lib/validacao.js';
 import { validarQuestoesDaMateria } from '../public/core/validadores.js';
@@ -238,6 +238,13 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
     estado[parte] = corpo[parte];
     if (parte === 'prova') { estado.versoes = null; estado.correcao = null; } // a correção em lote usa o gabarito e as versões
     if (parte === 'plano' && corpo.plano.titulo) campos.titulo = texto(corpo.plano.titulo, 150);
+    // habilidades editadas pelo professor: só códigos da lista oficial da matéria na série, com o texto oficial
+    if (parte === 'plano' && Array.isArray(corpo.plano.habilidades_bncc)) {
+      const { materia, serie } = camposDeMateria(aula);
+      const oficiais = conferirBncc(corpo.plano.habilidades_bncc, habilidadesDe({ materia, serie: aula.serie ?? serie }), LIMITES.habilidades);
+      estado.plano = { ...estado.plano, habilidades_bncc: oficiais };
+      campos.habilidades = oficiais.map((h) => h.codigo);
+    }
   }
   if (Object.keys(estado).length) campos.estado = estado;
   return { aula: await db.atualizarAula(aula.id, campos) };
