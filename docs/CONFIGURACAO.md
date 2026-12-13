@@ -12,9 +12,11 @@ Tempo estimado: 20 a 30 minutos. Faça na ordem.
    2. [`supabase/migrations/20261125000000_planejamento_detalhado.sql`](../supabase/migrations/20261125000000_planejamento_detalhado.sql)
    3. [`supabase/migrations/20261211000000_materias.sql`](../supabase/migrations/20261211000000_materias.sql)
    4. [`supabase/migrations/20261211000001_bncc_completa.sql`](../supabase/migrations/20261211000001_bncc_completa.sql) (arquivo grande: 883 habilidades, 268 KB; o navegador corta a colagem de um texto desse tamanho, principalmente no celular. Se aparecer `unterminated quoted string`, rode no lugar dele as 12 partes de [`supabase/bncc-em-partes/`](../supabase/bncc-em-partes/), uma colagem por parte)
+   5. [Uso diário em Manaus](../supabase/migrations/20261212000000_uso_diario_manaus.sql)
+   6. Aplique os cinco arquivos com prefixo `20261213` em ordem crescente, conforme o [guia de atualização](INTEGRIDADE.md).
    - Em cada um deve aparecer **Success**.
    - Confira em **Table Editor**: devem existir as tabelas `aulas`, `turmas`, `tarefas`, `questoes`, `materias` (14 linhas), `bncc` (883 linhas) e outras.
-   - Os arquivos podem ser rodados de novo sem problema (não apagam dados).
+   - Em instalações existentes aplique apenas as migrações pendentes. Reaplicar a inicial isoladamente restaura a política antiga de comunidade.
 4. **Authentication → Sign In / Providers → Email**: deixe ligado. "Confirm email" pode ficar ligado (o professor confirma o cadastro pelo e-mail).
 5. **Project Settings → API Keys** (ou **API**): copie para usar na Vercel:
    - **Project URL** → `SUPABASE_URL`
@@ -37,6 +39,7 @@ O passo de URLs de login (Authentication → URL Configuration) é feito depois 
 | `GROQ_API_KEY` | chave do Groq (`gsk_...`) |
 | `GEMINI_API_KEY` | chave do Gemini (opcional, reserva) |
 | `OPENROUTER_API_KEY` | chave do OpenRouter (opcional, reserva) |
+| `CRON_SECRET` | Valor aleatório exclusivo no ambiente da Vercel para a recuperação diária da fila |
 | `WORKER_SECRET` | um texto aleatório longo (40+ caracteres), ex.: gerado em https://www.uuidgenerator.net/ juntando 2 UUIDs |
 | `LIMITE_DIARIO` | opcional; pedidos à IA por professor por dia (padrão 400). O dia vira à meia-noite de Manaus; o professor vê quantos restam no topo da tela |
 

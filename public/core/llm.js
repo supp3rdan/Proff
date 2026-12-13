@@ -149,9 +149,10 @@ export function erroHTTP(status, corpo, modelo) {
  * @param {boolean} [config.simulado]  responde com a aula de exemplo, sem chamar API
  * @param {number}  [config.timeoutMs]
  */
-export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, timeoutMs = 120000, ordem = null, aoChamar = null } = {}) {
+export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, timeoutMs = 120000, ordem = null, aoChamar = null, prazo = Infinity, maxTentativas = Infinity, atrasoSimulado = 400 } = {}) {
   // ordem: nomes dos provedores na ordem de preferência (o servidor usa a saúde recente de cada um)
   // aoChamar: recebe {provedor, modelo, tarefa, ok, ms, erro} de cada tentativa (monitor no servidor)
+  let tentativas = 0;
   const ordemUso = [...new Set([...(ordem || []), ...ORDEM_DE_USO])].filter((n) => ORDEM_DE_USO.includes(n));
   const ativos = ordemUso.map((n) => PROVEDORES.find((p) => p.nome === n)).filter((p) => chaves[p.nome]);
   const registrar = (evento) => {
@@ -173,7 +174,7 @@ export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, t
    */
   async function gerarJSON({ sistema, usuario, tarefa, comecarPor = 0, temperatura = 0.6, perfil = 'texto' }) {
     if (simulado) {
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, atrasoSimulado));
       return { dados: extrairJSON(respostaSimulada(tarefa, usuario)), provedor: 'simulado' };
     }
     if (ativos.length === 0) {
@@ -204,11 +205,13 @@ export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, t
     let ultimoErro;
     for (let i = 0; i < candidatos.length; i++) {
       const modelo = candidatos[i];
+      if (tentativas >= maxTentativas || Date.now() >= prazo) throw new ErroLLM('Limite de tentativas ou de tempo da etapa atingido.');
+      tentativas++;
       const inicio = Date.now();
       try {
-        const texto = await chamarModelo(provedor, modelo, sistema, usuario, temperatura, perfil);
+        const { texto, tokens } = await chamarModelo(provedor, modelo, sistema, usuario, temperatura, perfil);
         MODELO_QUE_FUNCIONOU.set(`${provedor.nome}:${perfil}`, modelo);
-        registrar({ provedor: provedor.nome, modelo, tarefa, ok: true, ms: Date.now() - inicio });
+        registrar({ provedor: provedor.nome, modelo, tarefa, tokens, ok: true, ms: Date.now() - inicio });
         return { texto, modelo };
       } catch (erro) {
         registrar({ provedor: provedor.nome, modelo, tarefa, ok: false, ms: Date.now() - inicio, erro: String(erro.message).slice(0, 300) });
@@ -219,7 +222,7 @@ export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, t
           i--;
           continue;
         }
-        if (erro.esperarMs && !esperou.has(modelo)) {
+        if (erro.esperarMs && tentativas < maxTentativas && Date.now() + erro.esperarMs < prazo && !esperou.has(modelo)) {
           // limite por minuto: espera o tempo pedido e repete uma vez
           esperou.add(modelo);
           await espera(erro.esperarMs);
@@ -268,7 +271,7 @@ export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, t
           Authorization: `Bearer ${chaves[provedor.nome]}`,
         },
         body: JSON.stringify(corpo),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, prazo - Date.now()))),
       });
       if (!resposta.ok) throw erroHTTP(resposta.status, await resposta.text(), modelo);
       json = await resposta.json();
@@ -278,7 +281,7 @@ export function criarClienteLLM({ chaves = {}, modelos = {}, simulado = false, t
 
     const texto = json?.choices?.[0]?.message?.content;
     if (!texto) throw new Error(`${modelo}: resposta vazia`);
-    return texto;
+    return { texto, tokens: Number.isSafeInteger(json.usage?.total_tokens) ? json.usage.total_tokens : null };
   }
 
   return {

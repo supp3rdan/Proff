@@ -42,7 +42,7 @@ Facilitadores: correção em lote da prova com desempenho por habilidade da BNCC
 | Parte | Tecnologia |
 |---|---|
 | Front-end | HTML, CSS e JavaScript (módulos ES) sem framework nem bundler, em `public/` |
-| Bibliotecas do navegador (CDN) | supabase-js 2, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1, MathJax 3.2.2, Reveal.js 5.1.0, qrcode-generator 1.4.4 |
+| Bibliotecas do navegador (CDN) | supabase-js 2, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1, MathJax 3.2.2, apresentação própria, qrcode-generator 1.4.4 |
 | Back-end | Funções serverless na **Vercel**: Node.js ≥ 20 (`api/r.js`) e Python 3.12 com SymPy 1.14 (`api/sympy_comparar.py`) |
 | Banco e login | **Supabase** (Postgres com RLS, Auth, Realtime) |
 | IA | Groq, Gemini e OpenRouter, com troca automática de provedor e modelo |
@@ -77,6 +77,7 @@ cp .env.example .env
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Banco e login (a `service_role` fica só no servidor) |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | IA (basta uma) |
+| `CRON_SECRET` | Valor privado configurado na Vercel para recuperação diária na fila |
 | `WORKER_SECRET` | Protege as chamadas internas da fila e do SymPy |
 | `APP_URL` | Endereço de produção usado pela fila |
 | `LIMITE_DIARIO` | Pedidos à IA por professor por dia (padrão 400) |
@@ -95,11 +96,15 @@ No modo de demonstração, o login pede só um e-mail e os dados somem quando o 
 ## Testes
 
 ```bash
-npm test                              # tudo (o mesmo comando da CI)
+npm test                              # Node e Python
+npx playwright install chromium       # primeira execução
+npm run e2e                           # nove cenários no Chromium
 node --test test/unidade.test.js      # unidade
 node --test test/api.test.js          # integração da API (modo memória)
 python3 -m unittest discover -s test -p 'test_*.py'   # SymPy
 ```
+
+Consulte o [guia de atualização e reversão](docs/INTEGRIDADE.md) antes de publicar. A API depende das migrações de 13/12/2026.
 
 ## Documentação
 

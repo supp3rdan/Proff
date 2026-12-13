@@ -12,6 +12,7 @@
       "maxDuration": 30
     }
   },
+  "crons": [{ "path": "/v1/worker", "schedule": "0 8 * * *" }],
   "rewrites": [
     {
       "source": "/v1/:rota*",
@@ -29,6 +30,10 @@
         {
           "key": "X-Content-Type-Options",
           "value": "nosniff"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; script-src 'self' https://cdn.jsdelivr.net https://esm.sh; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co"
         },
         {
           "key": "Referrer-Policy",

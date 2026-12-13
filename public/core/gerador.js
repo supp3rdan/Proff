@@ -267,7 +267,7 @@ async function verificarGabarito(llm, todas, { compararSimbolico, entrada } = {}
   const discursivas = [];
   for (const q of questoes) {
     const doVerificador = respostas.get(q.numero);
-    q.verificacao = { resposta_verificador: doVerificador ?? null, confere: null };
+    q.verificacao = { resposta_verificador: doVerificador ?? null, confere: null, metodo: doVerificador == null ? 'pendente' : 'ia' };
     if (doVerificador == null) continue;
 
     if (q.tipo === 'multipla') {
@@ -286,7 +286,7 @@ async function verificarGabarito(llm, todas, { compararSimbolico, entrada } = {}
     for (const d of discursivas) {
       const veredito = compararGrandezas(d.resposta_a, d.resposta_b);
       if (typeof veredito === 'boolean') {
-        questoes.find((x) => x.numero === d.numero).verificacao.confere = veredito;
+        Object.assign(questoes.find((x) => x.numero === d.numero).verificacao, { confere: veredito, metodo: 'unidades' });
         d.resolvida = true;
         metodo = 'unidades+ia';
       }
@@ -299,7 +299,7 @@ async function verificarGabarito(llm, todas, { compararSimbolico, entrada } = {}
       let resolvidas = 0;
       restantes.forEach((d, i) => {
         if (typeof veredictos?.[i] === 'boolean') {
-          questoes.find((x) => x.numero === d.numero).verificacao.confere = veredictos[i];
+          Object.assign(questoes.find((x) => x.numero === d.numero).verificacao, { confere: veredictos[i], metodo: 'sympy' });
           d.resolvida = true;
           resolvidas += 1;
         }
@@ -320,7 +320,7 @@ async function verificarGabarito(llm, todas, { compararSimbolico, entrada } = {}
     });
     for (const c of comp.comparacoes || []) {
       const q = questoes.find((x) => x.numero === Number(c.numero));
-      if (q) q.verificacao.confere = c.equivalentes === true;
+      if (q && pendentes.some((d) => d.numero === q.numero)) q.verificacao.confere = c.equivalentes === true;
     }
   }
 

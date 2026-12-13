@@ -6,10 +6,10 @@
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import * as db from '../lib/db.js';
-import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http.js';
+import { CorpoInvalido, enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http.js';
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
-import { resumirResultados } from '../lib/resultados.js';
+import { pontuacao, versaoJogos, resumirResultados } from '../lib/resultados.js';
 import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada, conferirBncc, LIMITES } from '../public/core/gerador.js';
 import { lerRespostasEmLote, corrigirLote, resumoDaCorrecao, habilidadesDaTurma } from '../public/core/correcao.js';
 import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao } from '../lib/validacao.js';
@@ -46,7 +46,7 @@ const inteiro = (v, min, max) => {
   if (!Number.isFinite(n) || n < min || n > max) throw new ErroHttp(400, `Valor fora do intervalo (${min} a ${max}).`);
   return n;
 };
-const tamanhoJson = (v) => JSON.stringify(v ?? null).length;
+const tamanhoJson = (v) => Buffer.byteLength(JSON.stringify(v ?? null));
 
 async function exigirUsuario(req) {
   const usuario = await db.usuarioDoToken(tokenDaRequisicao(req));
@@ -79,6 +79,12 @@ const filtroSerie = (v) => (TODAS_AS_SERIES.includes(Number(v)) ? Number(v) : nu
 const filtroHabilidade = (v) => (/^E[FM][0-9A-Z]{6,8}$/.test(String(v || '').toUpperCase()) ? String(v).toUpperCase() : null);
 
 const DIFICULDADES = ['fácil', 'médio', 'difícil'];
+
+// Só partes pedagógicas conhecidas. Campos novos ficam privados por padrão.
+function conteudoDaCopia(estado) {
+  return Object.fromEntries(['visao', 'plano', 'materiais', 'secoes', 'slides', 'questoes', 'prova', 'interativa']
+    .filter((parte) => Object.hasOwn(estado, parte)).map((parte) => [parte, estado[parte]]));
+}
 
 /** Campos de matéria de uma aula (aulas antigas: Matemática do Ensino Médio). */
 const camposDeMateria = (a) => ({ etapa: a.etapa || etapaDaSerie(a.serie), materia: a.materia || MATERIA_PADRAO, habilidades: a.habilidades || [] });
@@ -145,6 +151,16 @@ rota('GET', 'bncc', async ({ query }) => {
 });
 
 // worker: só chamadas internas com o segredo
+// Recuperação diária independente do navegador. Vercel envia CRON_SECRET via Bearer.
+rota('GET', 'worker', async ({ req }) => {
+  const esperado = Buffer.from(process.env.CRON_SECRET || '');
+  const recebido = Buffer.from(tokenDaRequisicao(req));
+  if (!esperado.length || esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) throw new ErroHttp(401, 'Não autorizado.');
+  const tarefas = await db.paradas();
+  const retomadas = await Promise.all(tarefas.map(retomarSeParada));
+  return { retomadas: retomadas.filter(Boolean).length };
+});
+
 rota('POST', 'worker', async ({ req, corpo }) => {
   if (!segredoInterno(req)) throw new ErroHttp(401, 'Não autorizado.');
   processar(id(corpo.tarefa));
@@ -159,7 +175,7 @@ rota('GET', 'publica/:slug', async ({ params, res }) => {
     return null;
   }
   const dados = dadosDaPagina({ entrada: entradaDaAula(aula), plano: aula.estado.plano, visao: aula.estado.visao, deck: aula.estado.slides, interativa: aula.estado.interativa });
-  dados.envio = { url: `/v1/publica/${encodeURIComponent(aula.slug)}/resultado` };
+  dados.envio = { versao: versaoJogos(dados.jogos), url: `/v1/publica/${encodeURIComponent(aula.slug)}/resultado` };
   enviarHTML(res, 200, await montarPaginaInterativa(dados, { lerArquivo: lerArquivoDaPagina }));
   return null;
 });
@@ -167,26 +183,44 @@ rota('GET', 'publica/:slug', async ({ params, res }) => {
 rota('POST', 'publica/:slug/resultado', async ({ params, corpo }) => {
   const aula = await db.obterAulaPorSlug(texto(params.slug, 20));
   if (!aula) throw naoEncontrado('Aula');
-  if ((await db.contarResultadosRecentes(aula.id, 10)) > 300) throw new ErroHttp(429, 'Muitos envios agora. Tente em alguns minutos.');
-  const apelido = texto(corpo.apelido, 40).replace(/[<>]/g, '');
-  const total = inteiro(corpo.total, 1, 100);
-  const acertos = inteiro(corpo.acertos, 0, 100);
-  if (!apelido || !total || acertos === null || acertos > total) throw new ErroHttp(400, 'Envio inválido.');
-  const erros = (Array.isArray(corpo.erros) ? corpo.erros : []).map((e) => texto(e, 20)).filter((e) => /^(quiz|vf|par|desafio):\d{1,2}$/.test(e)).slice(0, 50);
-  await db.inserirResultado({ aula_id: aula.id, apelido, acertos, total, detalhes: { erros } });
+  const jogos = aula.estado?.interativa?.jogos;
+  const apelido = texto(corpo.apelido, 40).replace(/[<>]/g, '').trim();
+  const tentativa = id(corpo.tentativa).toLowerCase();
+  if (!jogos || corpo.versao !== versaoJogos(jogos)) throw new ErroHttp(409, 'Atividade alterada. Reabra o link.');
+  const nota = pontuacao(jogos, corpo.respostas);
+  if (!apelido || !nota || ['total', 'acertos', 'erros'].some((k) => k in corpo)) throw new ErroHttp(400, 'Envio inválido.');
+  const status = await db.enviarResultado(aula, tentativa, apelido, nota.acertos, nota.total, { erros: nota.erros, versao: corpo.versao });
+  if (status === 429) throw new ErroHttp(429, 'Muitos envios agora. Tente em alguns minutos.');
+  if (status !== 200) throw new ErroHttp(409, 'A atividade mudou. Tente novamente.');
   return { ok: true };
 });
 
 // ---------- aulas ----------
-rota('GET', 'aulas', async ({ usuario, query }) => ({
-  aulas: await db.listarAulas(usuario.id, {
+function paginacao(query, padrao) {
+  const tamanho = query.limite ? inteiro(query.limite, 1, padrao) : padrao;
+  const [data, uuid, ...extra] = (query.cursor || '').split('|');
+  if (query.cursor && (extra.length || !/^\d{4}-\d{2}-\d{2}T[0-9:.]{8,15}(Z|[+-]\d{2}:\d{2})$/.test(data) || !Number.isFinite(Date.parse(data)))) {
+    throw new ErroHttp(400, 'Cursor inválido.');
+  }
+  return { limite: tamanho + 1, cursor: data ? { data, id: id(uuid) } : null };
+}
+
+function pagina(aulas, limite) {
+  const ultima = aulas[limite - 2];
+  return { aulas: aulas.slice(0, limite - 1), proxima: aulas.length >= limite ? `${ultima.atualizado_em}|${ultima.id}` : null };
+}
+
+rota('GET', 'aulas', async ({ usuario, query }) => {
+  const opcoes = paginacao(query, 200);
+  return pagina(await db.listarAulas(usuario.id, {
+    ...opcoes,
     turmaId: query.turma ? id(query.turma) : null,
     bimestre: query.bimestre ? inteiro(query.bimestre, 1, 4) : null,
     busca: texto(query.busca, 60),
     materia: filtroMateria(query.materia),
     serie: filtroSerie(query.serie),
-  }),
-}));
+  }), opcoes.limite);
+});
 
 rota('POST', 'aulas', async ({ usuario, corpo }) => {
   const entrada = validarNovaAula(corpo);
@@ -226,6 +260,7 @@ rota('GET', 'aulas/:id', async ({ usuario, params }) => {
 
 rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const campos = {};
   if ('titulo' in corpo) campos.titulo = texto(corpo.titulo, 150) || aula.assunto;
   if ('turma_id' in corpo) campos.turma_id = (await turmaDoProfessor(corpo.turma_id, usuario))?.id || null;
@@ -234,7 +269,9 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
   const estado = { ...aula.estado };
   for (const parte of ['plano', 'slides', 'prova']) {
     if (!(parte in corpo)) continue;
-    if (!corpo[parte] || typeof corpo[parte] !== 'object' || tamanhoJson(corpo[parte]) > 400000) throw new ErroHttp(400, `Conteúdo inválido: ${parte}.`);
+    const lista = corpo[parte]?.[{ plano: 'etapas', slides: 'slides', prova: 'questoes' }[parte]];
+    if (!Array.isArray(lista) || !lista.length || lista.some((item) => !item || typeof item !== 'object' || Array.isArray(item)) ||
+        tamanhoJson(corpo[parte]) > 400000) throw new ErroHttp(400, `Conteúdo inválido: ${parte}.`);
     estado[parte] = corpo[parte];
     if (parte === 'prova') { estado.versoes = null; estado.correcao = null; } // a correção em lote usa o gabarito e as versões
     if (parte === 'plano' && corpo.plano.titulo) campos.titulo = texto(corpo.plano.titulo, 150);
@@ -247,7 +284,7 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
     }
   }
   if (Object.keys(estado).length) campos.estado = estado;
-  return { aula: await db.atualizarAula(aula.id, campos) };
+  return { aula: await db.atualizarAula(aula, campos) };
 });
 
 rota('DELETE', 'aulas/:id', async ({ usuario, params }) => {
@@ -260,6 +297,7 @@ const PRE_REQUISITO = { slides: 'plano', prova: 'plano', interativa: 'slides' };
 
 rota('POST', 'aulas/:id/gerar', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const tipo = corpo.tipo;
   if (!['plano', 'slides', 'prova', 'interativa'].includes(tipo)) throw new ErroHttp(400, 'Tipo inválido.');
   const materia = aula.materia || MATERIA_PADRAO;
@@ -279,10 +317,9 @@ rota('POST', 'aulas/:id/gerar', async ({ usuario, params, corpo }) => {
     const limpo = { ...e };
     if (tipo === 'plano') Object.assign(limpo, { visao: null, plano: null });
     if (tipo === 'slides') Object.assign(limpo, { secoes: {}, materiais: {}, slides: null, interativa: null });
-    if (tipo === 'prova') Object.assign(limpo, { questoes: {}, prova: null, verificacao: null, versoes: null });
+    if (tipo === 'prova') Object.assign(limpo, { questoes: {}, prova: null, verificacao: null, versoes: null, correcao: null });
     if (tipo === 'interativa') limpo.interativa = null;
-    aula.estado = limpo;
-    await db.atualizarAula(aula.id, { estado: limpo });
+    Object.assign(aula, await db.atualizarAula(aula, { estado: limpo }));
   }
   const tarefa = await iniciarTarefa({ tipo, professorId: usuario.id, aula, semCache: novo });
   return { tarefa };
@@ -303,7 +340,7 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
     professor_id: usuario.id, turma_id: turmaId, serie: destino.serie, etapa: destino.etapa, materia: destino.materia, habilidades: destino.habilidades,
     assunto: aula.assunto, observacoes: aula.observacoes,
     nivel, bimestre: aula.bimestre, titulo: mesmaVersao ? `${aula.titulo || aula.assunto} (cópia)` : null,
-    estado: mesmaVersao ? aula.estado : {}, origem_id: aula.id,
+    estado: mesmaVersao ? conteudoDaCopia(aula.estado) : {}, origem_id: aula.id,
   });
   const tarefa = mesmaVersao ? null : await iniciarTarefa({ tipo: 'plano', professorId: usuario.id, aula: nova });
   return { aula: nova, tarefa };
@@ -311,7 +348,8 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
 
 rota('POST', 'aulas/:id/regerar-slide', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
-  const estado = aula.estado;
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
+  const estado = structuredClone(aula.estado);
   const indice = inteiro(corpo.indice, 0, 200);
   const slide = estado.slides?.slides?.[indice];
   if (!slide) throw naoEncontrado('Slide');
@@ -321,13 +359,14 @@ rota('POST', 'aulas/:id/regerar-slide', async ({ usuario, params, corpo }) => {
   const lista = estado.secoes?.[slide.secao];
   const k = lista?.findIndex((s) => s.titulo === slide.titulo) ?? -1;
   if (k >= 0) lista[k] = novo;
-  await db.atualizarAula(aula.id, { estado });
-  return { slide: novo, provedor };
+  const salva = await db.atualizarAula(aula, { estado });
+  return { aula: salva, slide: novo, provedor };
 });
 
 rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
-  const estado = aula.estado;
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
+  const estado = structuredClone(aula.estado);
   const numero = inteiro(corpo.numero, 1, 100);
   const k = estado.prova?.questoes?.findIndex((q) => q.numero === numero) ?? -1;
   if (k < 0) throw naoEncontrado('Questão');
@@ -338,29 +377,31 @@ rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => 
   estado.prova.questoes[k] = questao;
   estado.versoes = null;
   estado.correcao = null;
-  await db.atualizarAula(aula.id, { estado });
+  const salva = await db.atualizarAula(aula, { estado });
   await db.inserirQuestoes([{
     professor_id: usuario.id, aula_id: aula.id, serie: aula.serie, assunto: aula.assunto, tipo: questao.tipo, nivel: questao.nivel || null,
     etapa: camposDeMateria(aula).etapa, materia: camposDeMateria(aula).materia, habilidades: (estado.plano?.habilidades_bncc || []).map((h) => h.codigo).slice(0, 3),
     enunciado: questao.enunciado, alternativas: questao.alternativas, resposta: questao.resposta, resolucao: questao.resolucao,
   }]).catch(() => {});
-  return { questao, provedor };
+  return { aula: salva, questao, provedor };
 });
 
-rota('POST', 'aulas/:id/versoes', async ({ usuario, params }) => {
+rota('POST', 'aulas/:id/versoes', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   if (!aula.estado?.prova) throw new ErroHttp(409, 'Gere a avaliação primeiro.');
   const versoes = criarVersoes(aula.estado.prova, `${aula.id}:${Date.now()}`);
-  await db.atualizarAula(aula.id, { estado: { ...aula.estado, versoes, correcao: null } }); // nova versão B: a correção antiga perde a referência
-  return { versoes };
+  const salva = await db.atualizarAula(aula, { estado: { ...aula.estado, versoes, correcao: null } }); // nova versão B: a correção antiga perde a referência
+  return { aula: salva, versoes };
 });
 
 rota('POST', 'aulas/:id/questoes-do-banco', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).slice(0, 30).map(id);
   const escolhidas = await db.obterQuestoes(ids, usuario.id);
   if (!escolhidas.length) throw new ErroHttp(400, 'Nenhuma questão selecionada.');
-  const estado = aula.estado || {};
+  const estado = structuredClone(aula.estado || {});
   const atuais = estado.prova?.questoes || [];
   const novas = escolhidas.map((q) => ({
     tipo: q.tipo, nivel: q.nivel, enunciado: q.enunciado, alternativas: q.alternativas || [], resposta: q.resposta,
@@ -373,8 +414,8 @@ rota('POST', 'aulas/:id/questoes-do-banco', async ({ usuario, params, corpo }) =
   };
   estado.versoes = null;
   estado.correcao = null;
-  await db.atualizarAula(aula.id, { estado });
-  return { prova: estado.prova };
+  const salva = await db.atualizarAula(aula, { estado });
+  return { aula: salva, prova: estado.prova };
 });
 
 rota('POST', 'aulas/:id/avaliar', async ({ usuario, params, corpo }) => {
@@ -386,6 +427,7 @@ rota('POST', 'aulas/:id/avaliar', async ({ usuario, params, corpo }) => {
 
 rota('POST', 'aulas/:id/publicar', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const campos = {};
   if ('publica' in corpo) {
     if (corpo.publica && !aula.estado?.interativa?.jogos) throw new ErroHttp(409, 'Gere a aula interativa primeiro.');
@@ -396,12 +438,13 @@ rota('POST', 'aulas/:id/publicar', async ({ usuario, params, corpo }) => {
     campos.comunidade = Boolean(corpo.comunidade);
   }
   if ((campos.publica || campos.comunidade) && !aula.slug) campos.slug = db.novoSlug();
-  return { aula: await db.atualizarAula(aula.id, campos) };
+  return { aula: await db.atualizarAula(aula, campos) };
 });
 
 // correção em lote da prova (múltipla escolha) e painel por habilidade
 rota('POST', 'aulas/:id/correcao', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const { prova, versoes, plano } = aula.estado || {};
   if (!prova?.questoes?.some((q) => q.tipo === 'multipla')) throw new ErroHttp(409, 'Gere uma avaliação com questões de múltipla escolha primeiro.');
   const { texto: colado } = validarCorrecao(corpo);
@@ -409,8 +452,8 @@ rota('POST', 'aulas/:id/correcao', async ({ usuario, params, corpo }) => {
   if (colado.trim() && !alunos.length) throw new ErroHttp(400, erros[0] || 'Nenhuma linha válida.');
   const corrigidos = corrigirLote(alunos, prova, versoes);
   const correcao = corrigidos.length ? { alunos: corrigidos, atualizado_em: new Date().toISOString() } : null;
-  await db.atualizarAula(aula.id, { estado: { ...aula.estado, correcao } });
-  return { correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano) : null };
+  const salva = await db.atualizarAula(aula, { estado: { ...aula.estado, correcao } });
+  return { aula: salva, correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano) : null };
 });
 
 rota('GET', 'aulas/:id/resultados', async ({ usuario, params }) => {
@@ -568,13 +611,19 @@ rota('DELETE', 'sequencias/:id', async ({ usuario, params }) => {
 
 // ---------- comunidade ----------
 rota('GET', 'comunidade', async ({ usuario, query }) => {
-  const [aulas, minhas] = await Promise.all([
-    db.listarComunidade({ serie: filtroSerie(query.serie), busca: texto(query.busca, 60), materia: filtroMateria(query.materia) }),
+  const opcoes = paginacao(query, 100);
+  const [linhas, minhas] = await Promise.all([
+    db.listarComunidade({ ...opcoes, serie: filtroSerie(query.serie), busca: texto(query.busca, 60), materia: filtroMateria(query.materia) }),
     db.minhasCurtidas(usuario.id),
   ]);
+  const { aulas, proxima } = pagina(linhas, opcoes.limite);
   return {
-    aulas: aulas
-      .map(({ professor_id, ...a }) => ({ ...a, minha: professor_id === usuario.id, curtida: minhas.includes(a.id) }))
+    proxima, aulas: aulas
+      .map(({ publica, slug, id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, professor_id, criado_em, atualizado_em }) => ({
+        id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, criado_em, atualizado_em,
+        ...(publica && slug ? { publica, slug } : {}),
+        minha: professor_id === usuario.id, curtida: minhas.includes(id),
+      }))
       .sort((a, b) => b.curtidas - a.curtidas),
   };
 });
@@ -593,8 +642,8 @@ rota('POST', 'comunidade/:id/curtir', async ({ usuario, params }) => {
 rota('POST', 'comunidade/:id/usar', async ({ usuario, params }) => {
   const origem = await aulaDaComunidade(params.id);
   const aula = await db.criarAula({
-    professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, observacoes: origem.observacoes, nivel: origem.nivel,
-    titulo: origem.titulo, estado: origem.estado, origem_id: origem.id,
+    professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, nivel: origem.nivel,
+    titulo: origem.titulo, estado: conteudoDaCopia(origem.estado),
   });
   return { aula };
 });
@@ -618,7 +667,8 @@ export default async function handler(req, res) {
     const { _status = 200, ...dados } = resposta;
     return enviarJSON(res, _status, dados);
   } catch (erro) {
-    if (erro instanceof ErroHttp) return enviarJSON(res, erro.status, { erro: erro.message });
+    if (erro instanceof db.Conflito) return enviarJSON(res, 409, { erro: erro.message });
+    if (erro instanceof ErroHttp || erro instanceof CorpoInvalido) return enviarJSON(res, erro.status, { erro: erro.message });
     if (erro instanceof ErroEntrada) return enviarJSON(res, 400, { erro: erro.message });
     if (erro instanceof ErroLimite) return enviarJSON(res, 429, { erro: erro.message });
     if (erro instanceof ErroLLM) return enviarJSON(res, 503, { erro: erro.message });

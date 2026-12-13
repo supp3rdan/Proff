@@ -83,6 +83,7 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   const plano = { ...aula.estado.plano, titulo: 'Título editado' };
   const editada = await chamar('PATCH', `aulas/${aulaId}`, { token: ana, corpo: { plano } });
   assert.equal(editada.dados.aula.titulo, 'Título editado');
+  assert.equal((await chamar('PATCH', `aulas/${aulaId}`, { token: ana, corpo: { revisao: aula.revisao, plano } })).status, 409);
 
   // refazer um slide e trocar uma questão
   const indice = aula.estado.slides.slides.findIndex((s) => s.tipo === 'conteudo');
@@ -116,7 +117,7 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   assert.equal((await chamar('POST', `aulas/${aulaId}/avaliar`, { token: ana, corpo: { parte: 'plano', nota: 1 } })).status, 200);
   const terceira = (await chamar('POST', 'aulas', { token: bia, corpo: { serie: '1', assunto: 'Função afim e gráficos' } })).dados;
   const tarefaRef = await esperarTarefa(bia, terceira.tarefa.id);
-  assert.match(tarefaRef.etapas.find((e) => e.id === 'plano').detalhe, /referência/);
+  assert.doesNotMatch(tarefaRef.etapas.find((e) => e.id === 'plano').detalhe, /referência/);
 
   // link público + resultados dos alunos
   const pub = await chamar('POST', `aulas/${aulaId}/publicar`, { token: ana, corpo: { publica: true } });
@@ -127,9 +128,18 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   const html = await pagina.text();
   assert.match(html, /proff-dados/);
   assert.match(html, /\/v1\/publica\/.+\/resultado/);
-  const envio = await chamar('POST', `publica/${slug}/resultado`, { corpo: { apelido: 'Joana <b>', acertos: 10, total: 15, erros: ['quiz:1', 'vf:2', 'hack:1'] } });
-  assert.equal(envio.status, 200);
-  assert.equal((await chamar('POST', `publica/${slug}/resultado`, { corpo: { apelido: 'x', acertos: 9, total: 3 } })).status, 400);
+  const jogos = pub.dados.aula.estado.interativa.jogos;
+  const respostas = {};
+  jogos.quiz.forEach((q, i) => { respostas[`quiz:${i}`] = i === 1 ? (q.correta + 1) % q.alternativas.length : q.correta; });
+  jogos.verdadeiro_falso.forEach((q, i) => { respostas[`vf:${i}`] = i === 2 ? !q.verdadeiro : q.verdadeiro; });
+  jogos.desafios.forEach((q, i) => { respostas[`desafio:${i}`] = q.resposta; });
+  jogos.pares.forEach((q, i) => { respostas[`par:${i}`] = i; });
+  const { versaoJogos } = await import('../lib/resultados.js');
+  const corpo = { apelido: 'Joana <b>', tentativa: crypto.randomUUID(), versao: versaoJogos(jogos), respostas };
+  const enviar = (dados) => chamar('POST', `publica/${slug}/resultado`, { corpo: dados });
+  assert.equal((await enviar({ ...corpo, acertos: 10 })).status, 400);
+  assert.equal((await enviar({ ...corpo, versao: 'anterior' })).status, 409);
+  assert.deepEqual((await Promise.all([enviar(corpo), enviar(corpo)])).map((r) => r.status), [200, 200]);
   const res = (await chamar('GET', `aulas/${aulaId}/resultados`, { token: ana })).dados;
   assert.equal(res.envios, 1);
   assert.equal(res.alunos[0].apelido, 'Joana b');
@@ -149,7 +159,8 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   assert.equal(lista[0].minha, false);
   assert.equal((await chamar('POST', `comunidade/${aulaId}/curtir`, { token: bia })).dados.curtida, true);
   const usada = (await chamar('POST', `comunidade/${aulaId}/usar`, { token: bia })).dados.aula;
-  assert.equal(usada.origem_id, aulaId);
+  assert.equal(usada.origem_id, null);
+  for (const campo of ['turma_id', 'professor_id', 'observacoes', 'estado', 'slug', 'origem_id']) assert.ok(!(campo in lista[0]));
   assert.equal((await chamar('GET', `aulas/${usada.id}`, { token: bia })).dados.aula.estado.slides.slides.length > 0, true);
 
   // versão de outro nível: novo plano
@@ -386,6 +397,16 @@ test('facilitadores: correção em lote, painel por habilidade, pedidos restante
   const hel = await login('hel@escola.br');
   assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: hel, corpo: { texto: 'Ana: A A A A' } })).status, 404);
 
+  await chamar('POST', `aulas/${id}/publicar`, { token: gil, corpo: { comunidade: true } });
+  const compartilhada = (await chamar('POST', `comunidade/${id}/usar`, { token: hel })).dados.aula;
+  const clone = (await chamar('POST', `aulas/${id}/duplicar`, { token: gil })).dados.aula;
+  for (const copia of [compartilhada, clone]) {
+    assert.ok(copia.estado.prova);
+    assert.ok(!copia.estado.correcao);
+  }
+  assert.equal(compartilhada.observacoes, '');
+  assert.equal((await chamar('GET', `aulas/${id}`, { token: gil })).dados.aula.estado.correcao.alunos.length, 2);
+
   // painel da turma por habilidade
   const painel = (await chamar('GET', `turmas/${turma.id}/painel`, { token: gil })).dados;
   assert.ok(painel.habilidades.length >= 1 && painel.habilidades.every((h) => codigos.includes(h.codigo)));
@@ -519,4 +540,22 @@ test('editar plano: habilidades da BNCC só da lista oficial da série, com o te
   delete semCampo.habilidades_bncc;
   const de = (await chamar('PATCH', `aulas/${r.aula.id}`, { token: nei, corpo: { plano: { ...semCampo, titulo: 'Outro título' } } })).dados.aula;
   assert.equal(de.titulo, 'Outro título');
+});
+
+test('paginação desempata datas iguais e rejeita cursor inválido', async () => {
+  const db = await import('../lib/db.js');
+  const token = await login('paginacao@example.org');
+  const usuario = await db.usuarioDoToken(token);
+  for (let i = 0; i < 3; i++) {
+    await db.criarAula({ professor_id: usuario.id, assunto: 'Paginar', serie: 1, comunidade: true, atualizado_em: '2026-01-01T00:00:00.000Z' });
+  }
+  for (const rota of ['aulas', 'comunidade']) {
+    const url = `${rota}?busca=Paginar&limite=2`;
+    const a = (await chamar('GET', url, { token })).dados;
+    const b = (await chamar('GET', `${url}&cursor=${encodeURIComponent(a.proxima)}`, { token })).dados;
+    assert.equal(a.aulas.length, 2);
+    assert.equal(b.proxima, null);
+    assert.equal(new Set([...a.aulas, ...b.aulas].map((x) => x.id)).size, 3);
+    assert.equal((await chamar('GET', url + '&cursor=ruim', { token })).status, 400);
+  }
 });
