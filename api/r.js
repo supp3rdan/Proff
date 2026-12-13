@@ -232,6 +232,7 @@ rota('GET', 'aulas/:id', async ({ usuario, params }) => {
 
 rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const campos = {};
   if ('titulo' in corpo) campos.titulo = texto(corpo.titulo, 150) || aula.assunto;
   if ('turma_id' in corpo) campos.turma_id = (await turmaDoProfessor(corpo.turma_id, usuario))?.id || null;
@@ -253,7 +254,7 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
     }
   }
   if (Object.keys(estado).length) campos.estado = estado;
-  return { aula: await db.atualizarAula(aula.id, campos) };
+  return { aula: await db.atualizarAula(aula, campos) };
 });
 
 rota('DELETE', 'aulas/:id', async ({ usuario, params }) => {
@@ -266,6 +267,7 @@ const PRE_REQUISITO = { slides: 'plano', prova: 'plano', interativa: 'slides' };
 
 rota('POST', 'aulas/:id/gerar', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const tipo = corpo.tipo;
   if (!['plano', 'slides', 'prova', 'interativa'].includes(tipo)) throw new ErroHttp(400, 'Tipo inválido.');
   const materia = aula.materia || MATERIA_PADRAO;
@@ -285,10 +287,9 @@ rota('POST', 'aulas/:id/gerar', async ({ usuario, params, corpo }) => {
     const limpo = { ...e };
     if (tipo === 'plano') Object.assign(limpo, { visao: null, plano: null });
     if (tipo === 'slides') Object.assign(limpo, { secoes: {}, materiais: {}, slides: null, interativa: null });
-    if (tipo === 'prova') Object.assign(limpo, { questoes: {}, prova: null, verificacao: null, versoes: null });
+    if (tipo === 'prova') Object.assign(limpo, { questoes: {}, prova: null, verificacao: null, versoes: null, correcao: null });
     if (tipo === 'interativa') limpo.interativa = null;
-    aula.estado = limpo;
-    await db.atualizarAula(aula.id, { estado: limpo });
+    Object.assign(aula, await db.atualizarAula(aula, { estado: limpo }));
   }
   const tarefa = await iniciarTarefa({ tipo, professorId: usuario.id, aula, semCache: novo });
   return { tarefa };
@@ -317,7 +318,8 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
 
 rota('POST', 'aulas/:id/regerar-slide', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
-  const estado = aula.estado;
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
+  const estado = structuredClone(aula.estado);
   const indice = inteiro(corpo.indice, 0, 200);
   const slide = estado.slides?.slides?.[indice];
   if (!slide) throw naoEncontrado('Slide');
@@ -327,13 +329,14 @@ rota('POST', 'aulas/:id/regerar-slide', async ({ usuario, params, corpo }) => {
   const lista = estado.secoes?.[slide.secao];
   const k = lista?.findIndex((s) => s.titulo === slide.titulo) ?? -1;
   if (k >= 0) lista[k] = novo;
-  await db.atualizarAula(aula.id, { estado });
-  return { slide: novo, provedor };
+  const salva = await db.atualizarAula(aula, { estado });
+  return { aula: salva, slide: novo, provedor };
 });
 
 rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
-  const estado = aula.estado;
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
+  const estado = structuredClone(aula.estado);
   const numero = inteiro(corpo.numero, 1, 100);
   const k = estado.prova?.questoes?.findIndex((q) => q.numero === numero) ?? -1;
   if (k < 0) throw naoEncontrado('Questão');
@@ -344,29 +347,31 @@ rota('POST', 'aulas/:id/regerar-questao', async ({ usuario, params, corpo }) => 
   estado.prova.questoes[k] = questao;
   estado.versoes = null;
   estado.correcao = null;
-  await db.atualizarAula(aula.id, { estado });
+  const salva = await db.atualizarAula(aula, { estado });
   await db.inserirQuestoes([{
     professor_id: usuario.id, aula_id: aula.id, serie: aula.serie, assunto: aula.assunto, tipo: questao.tipo, nivel: questao.nivel || null,
     etapa: camposDeMateria(aula).etapa, materia: camposDeMateria(aula).materia, habilidades: (estado.plano?.habilidades_bncc || []).map((h) => h.codigo).slice(0, 3),
     enunciado: questao.enunciado, alternativas: questao.alternativas, resposta: questao.resposta, resolucao: questao.resolucao,
   }]).catch(() => {});
-  return { questao, provedor };
+  return { aula: salva, questao, provedor };
 });
 
-rota('POST', 'aulas/:id/versoes', async ({ usuario, params }) => {
+rota('POST', 'aulas/:id/versoes', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   if (!aula.estado?.prova) throw new ErroHttp(409, 'Gere a avaliação primeiro.');
   const versoes = criarVersoes(aula.estado.prova, `${aula.id}:${Date.now()}`);
-  await db.atualizarAula(aula.id, { estado: { ...aula.estado, versoes, correcao: null } }); // nova versão B: a correção antiga perde a referência
-  return { versoes };
+  const salva = await db.atualizarAula(aula, { estado: { ...aula.estado, versoes, correcao: null } }); // nova versão B: a correção antiga perde a referência
+  return { aula: salva, versoes };
 });
 
 rota('POST', 'aulas/:id/questoes-do-banco', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).slice(0, 30).map(id);
   const escolhidas = await db.obterQuestoes(ids, usuario.id);
   if (!escolhidas.length) throw new ErroHttp(400, 'Nenhuma questão selecionada.');
-  const estado = aula.estado || {};
+  const estado = structuredClone(aula.estado || {});
   const atuais = estado.prova?.questoes || [];
   const novas = escolhidas.map((q) => ({
     tipo: q.tipo, nivel: q.nivel, enunciado: q.enunciado, alternativas: q.alternativas || [], resposta: q.resposta,
@@ -379,8 +384,8 @@ rota('POST', 'aulas/:id/questoes-do-banco', async ({ usuario, params, corpo }) =
   };
   estado.versoes = null;
   estado.correcao = null;
-  await db.atualizarAula(aula.id, { estado });
-  return { prova: estado.prova };
+  const salva = await db.atualizarAula(aula, { estado });
+  return { aula: salva, prova: estado.prova };
 });
 
 rota('POST', 'aulas/:id/avaliar', async ({ usuario, params, corpo }) => {
@@ -392,6 +397,7 @@ rota('POST', 'aulas/:id/avaliar', async ({ usuario, params, corpo }) => {
 
 rota('POST', 'aulas/:id/publicar', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const campos = {};
   if ('publica' in corpo) {
     if (corpo.publica && !aula.estado?.interativa?.jogos) throw new ErroHttp(409, 'Gere a aula interativa primeiro.');
@@ -402,12 +408,13 @@ rota('POST', 'aulas/:id/publicar', async ({ usuario, params, corpo }) => {
     campos.comunidade = Boolean(corpo.comunidade);
   }
   if ((campos.publica || campos.comunidade) && !aula.slug) campos.slug = db.novoSlug();
-  return { aula: await db.atualizarAula(aula.id, campos) };
+  return { aula: await db.atualizarAula(aula, campos) };
 });
 
 // correção em lote da prova (múltipla escolha) e painel por habilidade
 rota('POST', 'aulas/:id/correcao', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
+  if ('revisao' in corpo && corpo.revisao !== aula.revisao) throw new db.Conflito();
   const { prova, versoes, plano } = aula.estado || {};
   if (!prova?.questoes?.some((q) => q.tipo === 'multipla')) throw new ErroHttp(409, 'Gere uma avaliação com questões de múltipla escolha primeiro.');
   const { texto: colado } = validarCorrecao(corpo);
@@ -415,8 +422,8 @@ rota('POST', 'aulas/:id/correcao', async ({ usuario, params, corpo }) => {
   if (colado.trim() && !alunos.length) throw new ErroHttp(400, erros[0] || 'Nenhuma linha válida.');
   const corrigidos = corrigirLote(alunos, prova, versoes);
   const correcao = corrigidos.length ? { alunos: corrigidos, atualizado_em: new Date().toISOString() } : null;
-  await db.atualizarAula(aula.id, { estado: { ...aula.estado, correcao } });
-  return { correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano) : null };
+  const salva = await db.atualizarAula(aula, { estado: { ...aula.estado, correcao } });
+  return { aula: salva, correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano) : null };
 });
 
 rota('GET', 'aulas/:id/resultados', async ({ usuario, params }) => {
@@ -627,6 +634,7 @@ export default async function handler(req, res) {
     const { _status = 200, ...dados } = resposta;
     return enviarJSON(res, _status, dados);
   } catch (erro) {
+    if (erro instanceof db.Conflito) return enviarJSON(res, 409, { erro: erro.message });
     if (erro instanceof ErroHttp) return enviarJSON(res, erro.status, { erro: erro.message });
     if (erro instanceof ErroEntrada) return enviarJSON(res, 400, { erro: erro.message });
     if (erro instanceof ErroLimite) return enviarJSON(res, 429, { erro: erro.message });

@@ -14,6 +14,12 @@ do $$ begin
   assert exists(select from aulas where estado ? 'correcao');
 end $$;
 reset role;
+update aulas set titulo = 'Nova' where revisao = 0;
+do $$ begin
+  update aulas set titulo = 'Antiga' where revisao = 0;
+  assert not found;
+  assert exists (select from aulas where titulo = 'Nova' and revisao = 1);
+end $$;
 do $$ declare f text;
 begin
   foreach f in array array['registrar_uso(uuid)','travar_tarefa(uuid,integer)','saude_provedores(integer)'] loop

@@ -53,6 +53,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     return mostrarErro(alvo, erro);
   }
 
+  const editar = (campos) => patch(`aulas/${aulaId}`, { ...campos, revisao: t.aula.revisao });
+  async function alterar(acao, campos = {}) {
+    const resultado = await post(`aulas/${aulaId}/${acao}`, { ...campos, revisao: t.aula.revisao });
+    if (resultado.aula) t.aula = resultado.aula;
+    return resultado;
+  }
+
   const estado = () => t.aula.estado || {};
   const materia = () => t.aula.materia || MATERIA_PADRAO;
   const etapa = () => t.aula.etapa || etapaDaSerie(t.aula.serie);
@@ -111,7 +118,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
   async function salvarCampos(campos) {
     try {
-      t.aula = (await patch(`aulas/${t.aula.id}`, campos)).aula;
+      t.aula = (await editar(campos)).aula;
       aviso('Salvo.');
     } catch (erro) {
       aviso(erro.message, 'erro');
@@ -181,7 +188,7 @@ export async function telaAula(alvo, aulaId, ctx) {
   async function gerar(tipo, novo = false) {
     if (novo && !(await confirmar('Gerar de novo substitui o conteúdo atual desta parte. Continuar?', 'Gerar de novo'))) return;
     try {
-      const { tarefa } = await post(`aulas/${t.aula.id}/gerar`, { tipo, novo });
+      const { tarefa } = await alterar('gerar', { tipo, novo });
       acompanhar(tarefa);
     } catch (erro) {
       aviso(erro.message, 'erro');
@@ -384,7 +391,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           etapas: etapas.map(({ e, tempo, desc }) => ({ ...e, duracao: tempo.value.trim(), descricao: desc.value.trim() })),
         };
         try {
-          t.aula = (await patch(`aulas/${t.aula.id}`, { plano })).aula;
+          t.aula = (await editar({ plano })).aula;
           j.fechar();
           aviso('Plano salvo.');
           desenharTudo();
@@ -474,7 +481,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         }
         delete s.revisao; // o professor revisou este slide
         try {
-          t.aula = (await patch(`aulas/${t.aula.id}`, { slides: deck })).aula;
+          t.aula = (await editar({ slides: deck })).aula;
           j.fechar();
           aviso('Slide salvo.');
           desenharAba();
@@ -490,7 +497,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (pedido === null) return;
     aviso('Refazendo o slide…');
     try {
-      const { slide } = await post(`aulas/${t.aula.id}/regerar-slide`, { indice: i, pedido });
+      const { slide } = await alterar('regerar-slide', { indice: i, pedido });
       t.aula.estado.slides.slides[i] = slide;
       aviso('Slide refeito.');
       desenharAba();
@@ -571,7 +578,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         if (perde.length && !(await confirmar(`Salvar esta edição apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Salvar e apagar'))) return;
         Object.assign(q, { ...questao, resolucao: separar(resolucao.value), verificacao: { confere: true, editada: true } });
         try {
-          t.aula = (await patch(`aulas/${t.aula.id}`, { prova })).aula;
+          t.aula = (await editar({ prova })).aula;
           j.fechar();
           aviso(perde.length ? `Questão salva. Foram apagadas: ${perde.join(' e ')}.` : 'Questão salva.');
           desenharAba();
@@ -593,7 +600,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (pedido === null) return;
     aviso('Criando outra questão…');
     try {
-      const { questao } = await post(`aulas/${t.aula.id}/regerar-questao`, { numero, pedido });
+      const { questao } = await alterar('regerar-questao', { numero, pedido });
       const lista_ = t.aula.estado.prova.questoes;
       lista_[lista_.findIndex((x) => x.numero === numero)] = questao;
       t.aula.estado.versoes = null;
@@ -610,7 +617,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     // novas versões embaralham a B de outro jeito: as versões atuais e a correção em lote deixam de valer
     if (!(await confirmarPerdas(perdasDoGabarito(), 'Criar novas versões'))) return;
     try {
-      const { versoes } = await post(`aulas/${t.aula.id}/versoes`);
+      const { versoes } = await alterar('versoes');
       t.aula.estado.versoes = versoes;
       t.aula.estado.correcao = null;
       t.rascunhoCorrecao = null;
@@ -635,7 +642,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const adicionar = botao('Adicionar', ocupado('Adicionando…', async () => {
       if (!(await confirmarPerdas(perdasDoGabarito(), 'Adicionar questões'))) return;
       try {
-        const { prova } = await post(`aulas/${t.aula.id}/questoes-do-banco`, { ids: [...marcadas] });
+        const { prova } = await alterar('questoes-do-banco', { ids: [...marcadas] });
         t.aula.estado.prova = prova;
         t.aula.estado.versoes = null;
         t.aula.estado.correcao = null;
@@ -726,7 +733,7 @@ export async function telaAula(alvo, aulaId, ctx) {
 
     async function corrigir(texto) {
       try {
-        const r = await post(`aulas/${t.aula.id}/correcao`, { texto });
+        const r = await alterar('correcao', { texto });
         t.aula.estado = { ...t.aula.estado, correcao: r.correcao };
         t.rascunhoCorrecao = r.erros?.length ? { texto, erros: r.erros } : null;
         desenharAba();
@@ -842,7 +849,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     const alternarComunidade = el('input', { type: 'checkbox', checked: a.comunidade ? 'checked' : null });
     const publicar = async (campos) => {
       try {
-        t.aula = (await post(`aulas/${a.id}/publicar`, campos)).aula;
+        t.aula = (await alterar('publicar', campos)).aula;
         aviso('Atualizado.');
         desenharAba();
       } catch (erro) {

@@ -83,6 +83,7 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   const plano = { ...aula.estado.plano, titulo: 'Título editado' };
   const editada = await chamar('PATCH', `aulas/${aulaId}`, { token: ana, corpo: { plano } });
   assert.equal(editada.dados.aula.titulo, 'Título editado');
+  assert.equal((await chamar('PATCH', `aulas/${aulaId}`, { token: ana, corpo: { revisao: aula.revisao, plano } })).status, 409);
 
   // refazer um slide e trocar uma questão
   const indice = aula.estado.slides.slides.findIndex((s) => s.tipo === 'conteudo');
