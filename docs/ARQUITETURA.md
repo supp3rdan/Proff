@@ -142,10 +142,10 @@ sequenceDiagram
   API-->>N: 200 tarefa
   N->>RT: assina UPDATE da tarefa
   loop até não restar etapa aguardando
-    T->>DB: travar_tarefa(id, 240 s)
+    T->>DB: travar_tarefa(id, 330 s)
     T->>IA: executa a etapa
     IA-->>T: conteúdo em JSON
-    T->>DB: salva aulas.estado e etapas
+    T->>DB: concluir_etapa grava conteúdo, questões e etapas
     DB-->>RT: UPDATE em tarefas
     RT-->>N: progresso
     T->>API: POST /api/r?rota=worker com x-worker-secret
@@ -186,7 +186,7 @@ sequenceDiagram
   participant P2 as Provedor 2
 
   G->>S: gerarJSON(pedido)
-  S->>DB: lerCache(sha256 do pedido)
+  S->>DB: lerCache(hash do professor, versão e pedido)
   alt resposta em cache e sem "gerar de novo"
     DB-->>S: resposta
     S-->>G: dados, provedor cache
@@ -205,7 +205,7 @@ sequenceDiagram
       end
       L->>DB: eventos_ia (provedor, modelo, ok, ms)
       L-->>S: dados
-      S->>DB: gravarCache
+      S->>DB: gravarCache após validação de plano ou formatação
       S-->>G: dados, provedor
     end
   end
@@ -264,8 +264,8 @@ sequenceDiagram
   API->>M: dadosDaPagina e montarPaginaInterativa
   M-->>API: HTML único com CSS, runtime e dados embutidos
   API-->>A: página
-  A->>API: POST /v1/publica/slug/resultado com apelido, acertos, total e erros
-  API->>DB: insert resultados (até 300 envios em 10 minutos por aula)
+  A->>API: POST /v1/publica/slug/resultado com apelido, primeiras respostas, versão e tentativa
+  API->>DB: enviar_resultado com pontuação calculada na API
   P->>API: GET /v1/aulas/:id/resultados ou /v1/turmas/:id/painel
   API-->>P: média, envios e questões mais erradas
 ```
@@ -322,9 +322,9 @@ flowchart LR
 
 - **Autenticação:** todas as rotas exigem token, exceto `status`, `login-demo` (só no modo memória), `bncc`, `publica/:slug`, `publica/:slug/resultado` e `worker`.
 - **Autorização:** funções `aulaDoProfessor`, `turmaDoProfessor`, `tarefaDoProfessor` e `sequenciaDoProfessor` respondem 404 quando o item é de outro professor, e as consultas de lista filtram `professor_id` em `lib/db.js`.
-- **RLS:** cada tabela só libera ao dono (`auth.uid()`); aulas com `comunidade = true` são legíveis por qualquer professor logado; `bncc` e `materias` são públicas (só leitura); `cache_ia`, `eventos_ia` e `uso_diario` não têm política, ou seja, ninguém acessa pelo navegador.
-- **Chamadas internas:** `worker` e `sympy_comparar` exigem `x-worker-secret` (comparação em tempo constante com `timingSafeEqual`). Em previews protegidos, o cabeçalho `x-vercel-protection-bypass` é enviado quando `VERCEL_AUTOMATION_BYPASS_SECRET` existe.
-- **Envio público de resultados:** apelido sem `<` e `>`, até 40 caracteres; acertos não maiores que o total; códigos de erro só no formato `quiz|vf|par|desafio:N`; limite de 300 envios por aula em 10 minutos.
+- **RLS:** cada tabela só libera ao dono (`auth.uid()`); a comunidade usa somente a projeção da API; `bncc` e `materias` são públicas (só leitura); `cache_ia`, `eventos_ia` e `uso_diario` não têm política, ou seja, ninguém acessa pelo navegador.
+- **Chamadas internas:** `GET worker` exige CRON_SECRET via Bearer. `POST worker` e `sympy_comparar` exigem `x-worker-secret` (comparação em tempo constante com `timingSafeEqual`). Em previews protegidos, o cabeçalho `x-vercel-protection-bypass` é enviado quando `VERCEL_AUTOMATION_BYPASS_SECRET` existe.
+- **Envio público de resultados:** apelido sem `<` e `>`, até 40 caracteres; pontuação calculada no servidor, tentativa idempotente por aula; limite de 300 envios por aula em 10 minutos.
 - **XSS:** o DOM é montado com `textContent`; os dados da página interativa entram como JSON escapado (`jsonSeguro` em `public/interativa/montar.js`).
 - **Cabeçalhos:** `X-Content-Type-Options: nosniff` e `Referrer-Policy: strict-origin-when-cross-origin` em todas as respostas (`vercel.json`).
 

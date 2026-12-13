@@ -18,17 +18,20 @@ npm ci && pip install -r requirements.txt   # instalar
 npm run demo        # local sem Supabase e sem IA (DB_MEMORIA=1 LLM_MOCK=1) → http://localhost:3000
 npm run dev         # local com .env real (server.js lê .env sem dotenv)
 npm test            # node --test test/*.test.js + python unittest (test/test_*.py) — mesmo comando do CI
-npm run e2e         # navegador (Playwright do ambiente, NÃO está no package.json): test/e2e/*.e2e.mjs, ~45 s; fora do CI
+npm run e2e         # navegador (Playwright 1.56.1, instalar navegador com npx playwright install chromium): test/e2e/*.e2e.mjs, na CI
 node --test test/unidade.test.js            # só unidade
 node --test test/api.test.js                # só integração da API (modo memória)
 python3 -m unittest discover -s test -p 'test_*.py'
 node --check <arquivo.js>                   # checagem de sintaxe (não há lint nem typecheck)
 ```
 - `npm run build` = `scripts/build.js`: **reescreve `public/` no lugar** (troca `__VERSAO__` pelo SHA). Só a Vercel roda. Ver §4.
-- Deploy: push na `main` → Vercel (produção). Outras branches → preview. CI: `.github/workflows/testes.yml` (só `npm test`).
+- Deploy: push na `main` → Vercel (produção). Outras branches → preview. CI: `.github/workflows/testes.yml` (Node, Python, banco, audit, Chromium e build).
 - SymPy não roda no `server.js` local (responde 501); a conferência local usa só o 2º modelo.
 
 ## 2. Arquitetura
+
+- Comunidade via API com projeção. Edição de aula envia `revisao` (409 em conflito). Jogos enviam primeiras respostas, versão e tentativa.
+- Worker usa `concluir_etapa` e posse de 330 s. Recuperação GET worker com CRON_SECRET. Cache de plano e formatação por professor por 24 h.
 
 Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bearer do Supabase Auth → `vercel.json` reescreve para `api/r.js?rota=` → `lib/db.js` (Supabase service_role, filtro `professor_id` + RLS). Geração = **tarefa em fila**: `iniciarTarefa` cria linha em `tarefas` com `etapas`; 1 etapa por invocação; encadeia via `POST worker` (`x-worker-secret`) + `waitUntil`; front acompanha por realtime + polling 3 s (`acompanharTarefa`). Prompts/validação ficam em `public/core/` (compartilhado navegador ↔ servidor).
 
@@ -42,7 +45,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | HTTP util (corpo ≤800 KB, token, HTML) | `lib/http.js` |
 | Validação Zod das entradas (aula, turma, sequência, `GET bncc`) → `ErroEntrada` | `lib/validacao.js` |
 | Painel de resultados | `lib/resultados.js` |
-| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) → `20261212000000_uso_diario_manaus.sql` (`registrar_uso` no dia de Manaus) |
+| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) → `20261212000000_uso_diario_manaus.sql` (`registrar_uso` no dia de Manaus) → cinco arquivos 20261213 em ordem, ver `docs/INTEGRIDADE.md` |
 | Catálogo: etapas (6–9 EF, 1–3 EM), 14 matérias, `parteDisponivel`, `rotuloSerie` | `public/core/catalogo.js` (espelho: tabela `materias`, teste compara) |
 | BNCC oficial: 883 habilidades (texto MEC) / consulta `habilidadesDe`, `relevantes`, `infoDoCodigo` | `public/core/bncc-dados.js` (gerado por `scripts/bncc-extrair.py`) / `public/core/bncc.js` (só servidor e testes; navegador usa `GET /v1/bncc`) |
 | SQL da BNCC (espelho, teste compara); em 12 partes ≤23 KB para colar no SQL Editor | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql`; `node scripts/bncc-sql.js --max-bytes=22000` → `supabase/bncc-em-partes/` (teste compara) |
@@ -71,7 +74,7 @@ Fluxo: navegador (`public/app.js`, rotas `#/…`) → `fetch /v1/<rota>` com Bea
 | Servidor local que imita a Vercel | `server.js` |
 | Rotas, funções, redirects, headers | `vercel.json` |
 | Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
-| Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py`; e2e `test/e2e/proff.e2e.mjs` (sobe `server.js` demo em porta livre, bloqueia CDNs, pula se não houver Playwright) |
+| Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py`; e2e `test/e2e/proff.e2e.mjs` (sobe `server.js` demo em porta livre, bloqueia CDNs, exige Chromium) |
 | Celular (≤640 px): abas da aula viram `<select>` "Parte da aula" (`.abas-celular`), menu recolhido em "☰ <tela>" (`.botao-menu`), "Excluir aula" só na `.zona-perigo` com confirmação; botões de ícone com `rotular()` (ui.js); progresso da tarefa `progressoDaTarefa` (assincrono.js) | `public/js/views/aula.js`, `public/app.js`, `public/style.css` |
 | Assunto x BNCC da série (aviso não bloqueante na nova aula): `relacaoDoAssunto` (radical de 4 letras), `avisarAssuntoForaDaSerie` (só Fundamental 2, fora do Inglês) | `public/core/bncc.js`; rota `GET bncc?assunto=` |
 
