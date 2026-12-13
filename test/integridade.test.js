@@ -31,3 +31,12 @@ test('a tarefa ativa é única e a posse antiga não grava nem repete efeitos', 
   assert.equal(await db.concluirEtapa(atual, fim, a, efeito), false);
   assert.equal((await db.obterAula(a.id)).revisao, 1);
 });
+
+test('JSON fragmentado, pré-processado e limite UTF-8', async () => {
+  const { lerCorpo } = await import('../lib/http.js');
+  const b = Buffer.from('{"a":"á"}');
+  assert.deepEqual(await lerCorpo([b.subarray(0, 7), b.subarray(7)]), { a: 'á' });
+  for (const body of [[], null, '{']) await assert.rejects(lerCorpo({ body }), { status: 400 });
+  const grande = { a: 'á'.repeat(400000) };
+  for (const body of [grande, JSON.stringify(grande)]) await assert.rejects(lerCorpo({ body }), { status: 413 });
+});

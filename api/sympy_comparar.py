@@ -51,6 +51,12 @@ def interpretar(texto):
     t = limpar(texto)
     if not t or len(t) > 80 or not PERMITIDOS.match(t) or "=" in t or "__" in t:
         return None
+    # Orçamento conservador. Fórmulas mais complexas seguem para revisão.
+    if t.count("(") > 8 or len(re.findall(r"[+*/^-]", t)) > 16 or re.search(r"\d{16}", t):
+        return None
+    potencias = re.findall(r"(?:\^|\*\*)", t)
+    if len(potencias) > 1 or (potencias and not re.search(r"(?:\^|\*\*)-?\d{1,2}(?![\d.e])", t)):
+        return None
     if any(nome not in NOMES for nome in re.findall(r"[a-z]+", t)):
         return None
     try:
@@ -98,7 +104,9 @@ class handler(BaseHTTPRequestHandler):
         if not segredo or not hmac.compare_digest(segredo, recebido):
             return self._responder(401, {"erro": "não autorizado"})
         try:
-            tamanho = min(int(self.headers.get("Content-Length", 0)), 50000)
+            tamanho = int(self.headers.get("Content-Length", 0))
+            if not 0 <= tamanho <= 50000:
+                return self._responder(413, {"erro": "tamanho inválido"})
             pares = json.loads(self.rfile.read(tamanho) or b"{}").get("pares", [])[:20]
             resultados = [equivalentes(p.get("a", ""), p.get("b", "")) for p in pares]
             return self._responder(200, {"resultados": resultados})

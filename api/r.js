@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import * as db from '../lib/db.js';
-import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http.js';
+import { CorpoInvalido, enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http.js';
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
 import { pontuacao, versaoJogos, resumirResultados } from '../lib/resultados.js';
@@ -46,7 +46,7 @@ const inteiro = (v, min, max) => {
   if (!Number.isFinite(n) || n < min || n > max) throw new ErroHttp(400, `Valor fora do intervalo (${min} a ${max}).`);
   return n;
 };
-const tamanhoJson = (v) => JSON.stringify(v ?? null).length;
+const tamanhoJson = (v) => Buffer.byteLength(JSON.stringify(v ?? null));
 
 async function exigirUsuario(req) {
   const usuario = await db.usuarioDoToken(tokenDaRequisicao(req));
@@ -253,7 +253,9 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
   const estado = { ...aula.estado };
   for (const parte of ['plano', 'slides', 'prova']) {
     if (!(parte in corpo)) continue;
-    if (!corpo[parte] || typeof corpo[parte] !== 'object' || tamanhoJson(corpo[parte]) > 400000) throw new ErroHttp(400, `Conteúdo inválido: ${parte}.`);
+    const lista = corpo[parte]?.[{ plano: 'etapas', slides: 'slides', prova: 'questoes' }[parte]];
+    if (!Array.isArray(lista) || !lista.length || lista.some((item) => !item || typeof item !== 'object' || Array.isArray(item)) ||
+        tamanhoJson(corpo[parte]) > 400000) throw new ErroHttp(400, `Conteúdo inválido: ${parte}.`);
     estado[parte] = corpo[parte];
     if (parte === 'prova') { estado.versoes = null; estado.correcao = null; } // a correção em lote usa o gabarito e as versões
     if (parte === 'plano' && corpo.plano.titulo) campos.titulo = texto(corpo.plano.titulo, 150);
@@ -647,7 +649,7 @@ export default async function handler(req, res) {
     return enviarJSON(res, _status, dados);
   } catch (erro) {
     if (erro instanceof db.Conflito) return enviarJSON(res, 409, { erro: erro.message });
-    if (erro instanceof ErroHttp) return enviarJSON(res, erro.status, { erro: erro.message });
+    if (erro instanceof ErroHttp || erro instanceof CorpoInvalido) return enviarJSON(res, erro.status, { erro: erro.message });
     if (erro instanceof ErroEntrada) return enviarJSON(res, 400, { erro: erro.message });
     if (erro instanceof ErroLimite) return enviarJSON(res, 429, { erro: erro.message });
     if (erro instanceof ErroLLM) return enviarJSON(res, 503, { erro: erro.message });
