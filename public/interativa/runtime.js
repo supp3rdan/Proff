@@ -550,6 +550,7 @@
     return j.quiz.length || j.verdadeiro_falso.length || j.pares.length || j.desafios.length;
   }
 
+  const respostas = {};
   const placar = { pontos: 0, max: 0, jogosFeitos: 0, totalJogos: 0, erros: [] };
   function atualizarPlacar() {
     const pct = placar.max ? placar.pontos / placar.max : 0;
@@ -575,11 +576,12 @@
     const area = $('.envio-resultado');
     if (!area || area.dataset.mostrado) return;
     area.dataset.mostrado = '1';
-    const chaveEnvio = CHAVE + ':enviado';
+    const chaveEnvio = CHAVE + ':enviado:' + DADOS.envio.url + ':' + DADOS.envio.versao;
     if (lerArmazenado(chaveEnvio, false)) {
       area.replaceChildren(el('p', { classe: 'feedback ok', texto: '✅ Seu resultado já foi enviado ao professor.' }));
       return;
     }
+    const tentativa = crypto.randomUUID();
     const idApelido = novoId();
     const apelido = el('input', { type: 'text', id: idApelido, maxlength: 40, placeholder: 'ex.: Ana B.', autocomplete: 'nickname' });
     const enviar = el('button', { classe: 'botao botao-cheio botao-pequeno', type: 'submit', texto: 'Enviar ao professor' });
@@ -597,7 +599,7 @@
         const r = await fetch(DADOS.envio.url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ apelido: apelido.value.trim(), acertos: placar.pontos, total: placar.max, erros: placar.erros }),
+          body: JSON.stringify({ apelido: apelido.value.trim(), tentativa, versao: DADOS.envio.versao, respostas }),
         });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'falha no envio');
         gravar(chaveEnvio, true);
@@ -610,7 +612,7 @@
         aviso.replaceChildren(el('p', { classe: 'feedback nao', role: 'alert', texto: `Não foi possível enviar (${motivo}). Confira a internet e tente de novo.` }));
       }
     });
-    area.replaceChildren(el('h3', { texto: '📨 Envie seu resultado ao professor' }), el('p', { texto: 'Só o seu apelido e a sua pontuação são enviados.' }), form, aviso);
+    area.replaceChildren(el('h3', { texto: '📨 Envie seu resultado ao professor' }), el('p', { texto: 'Seu apelido e suas primeiras respostas são enviados para calcular os pontos.' }), form, aviso);
   }
   function jogoConcluido() {
     placar.jogosFeitos++;
@@ -637,6 +639,7 @@
       const botoes = q.alternativas.map((a, k) => el('button', { classe: 'alternativa', texto: `${'ABCDE'[k]}) ${a}` }));
       botoes.forEach((b, k) => b.addEventListener('click', () => {
         botoes.forEach((x) => (x.disabled = true));
+        respostas[`quiz:${i}`] = k;
         const acertou = k === q.correta;
         b.classList.add(acertou ? 'certa' : 'errada');
         botoes[q.correta].classList.add('certa');
@@ -663,6 +666,7 @@
       const linha = el('div', { classe: 'vf' });
       const responder = (resposta) => {
         linha.querySelectorAll('button').forEach((b) => (b.disabled = true));
+        respostas[`vf:${indice}`] = resposta;
         const acertou = resposta === v.verdadeiro;
         pontuar(acertou, `vf:${indice}`);
         const fb = el('div', { classe: 'feedback ' + (acertou ? 'ok' : 'nao') }, [
@@ -694,6 +698,7 @@
     }));
     direita.forEach((b) => b.addEventListener('click', () => {
       if (!selecionado || b.classList.contains('feito')) return;
+      respostas[`par:${selecionado.dataset.i}`] ??= Number(b.dataset.i);
       if (b.dataset.i === selecionado.dataset.i) {
         [b, selecionado].forEach((x) => { x.classList.remove('selecionado'); x.classList.add('feito'); x.disabled = true; });
         pontuar(erros.acertar(b.dataset.i), `par:${b.dataset.i}`);
@@ -729,6 +734,7 @@
           entrada.focus();
           return;
         }
+        respostas[`desafio:${indice}`] ??= valor;
         tentativas++;
         const acertou = Math.abs(valor - d.resposta) <= Math.max(d.tolerancia, 1e-9);
         const retorno = retornoDoDesafio({ acertou, tentativas, resposta: fmt(d.resposta, 4) });

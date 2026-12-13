@@ -9,7 +9,7 @@ import * as db from '../lib/db.js';
 import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http.js';
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
-import { resumirResultados } from '../lib/resultados.js';
+import { pontuacao, versaoJogos, resumirResultados } from '../lib/resultados.js';
 import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada, conferirBncc, LIMITES } from '../public/core/gerador.js';
 import { lerRespostasEmLote, corrigirLote, resumoDaCorrecao, habilidadesDaTurma } from '../public/core/correcao.js';
 import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao } from '../lib/validacao.js';
@@ -165,7 +165,7 @@ rota('GET', 'publica/:slug', async ({ params, res }) => {
     return null;
   }
   const dados = dadosDaPagina({ entrada: entradaDaAula(aula), plano: aula.estado.plano, visao: aula.estado.visao, deck: aula.estado.slides, interativa: aula.estado.interativa });
-  dados.envio = { url: `/v1/publica/${encodeURIComponent(aula.slug)}/resultado` };
+  dados.envio = { versao: versaoJogos(dados.jogos), url: `/v1/publica/${encodeURIComponent(aula.slug)}/resultado` };
   enviarHTML(res, 200, await montarPaginaInterativa(dados, { lerArquivo: lerArquivoDaPagina }));
   return null;
 });
@@ -173,13 +173,15 @@ rota('GET', 'publica/:slug', async ({ params, res }) => {
 rota('POST', 'publica/:slug/resultado', async ({ params, corpo }) => {
   const aula = await db.obterAulaPorSlug(texto(params.slug, 20));
   if (!aula) throw naoEncontrado('Aula');
-  if ((await db.contarResultadosRecentes(aula.id, 10)) > 300) throw new ErroHttp(429, 'Muitos envios agora. Tente em alguns minutos.');
-  const apelido = texto(corpo.apelido, 40).replace(/[<>]/g, '');
-  const total = inteiro(corpo.total, 1, 100);
-  const acertos = inteiro(corpo.acertos, 0, 100);
-  if (!apelido || !total || acertos === null || acertos > total) throw new ErroHttp(400, 'Envio inválido.');
-  const erros = (Array.isArray(corpo.erros) ? corpo.erros : []).map((e) => texto(e, 20)).filter((e) => /^(quiz|vf|par|desafio):\d{1,2}$/.test(e)).slice(0, 50);
-  await db.inserirResultado({ aula_id: aula.id, apelido, acertos, total, detalhes: { erros } });
+  const jogos = aula.estado?.interativa?.jogos;
+  const apelido = texto(corpo.apelido, 40).replace(/[<>]/g, '').trim();
+  const tentativa = id(corpo.tentativa).toLowerCase();
+  if (!jogos || corpo.versao !== versaoJogos(jogos)) throw new ErroHttp(409, 'Atividade alterada. Reabra o link.');
+  const nota = pontuacao(jogos, corpo.respostas);
+  if (!apelido || !nota || ['total', 'acertos', 'erros'].some((k) => k in corpo)) throw new ErroHttp(400, 'Envio inválido.');
+  const status = await db.enviarResultado(aula, tentativa, apelido, nota.acertos, nota.total, { erros: nota.erros, versao: corpo.versao });
+  if (status === 429) throw new ErroHttp(429, 'Muitos envios agora. Tente em alguns minutos.');
+  if (status !== 200) throw new ErroHttp(409, 'A atividade mudou. Tente novamente.');
   return { ok: true };
 });
 
