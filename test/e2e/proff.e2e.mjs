@@ -1,25 +1,16 @@
 // Teste de ponta a ponta no navegador (Playwright), no modo demo (banco em memória + IA simulada).
 // Rodar: npm run e2e   (NÃO faz parte do `npm test` do CI: é lento e precisa do Chromium)
 //
-// O Playwright não está no package.json: usa o instalado no ambiente (require global). Sem ele, os testes são pulados.
 // As CDNs (KaTeX, pptxgenjs, docx, fontes) são bloqueadas com page.route: o app precisa funcionar sem elas.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { createRequire } from 'node:module';
+import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = fileURLToPath(new URL('../..', import.meta.url));
-let playwright = null;
-try {
-  playwright = createRequire(import.meta.url)('playwright');
-} catch {
-  console.warn('[e2e] Playwright não encontrado: instale-o globalmente (npm i -g playwright) para rodar estes testes.');
-}
-const pular = !playwright && 'Playwright não instalado';
-
 let servidor;
 let base;
 let navegador;
@@ -81,7 +72,6 @@ async function gerarParte(p, nomeAba, botao, pronto) {
 }
 
 before(async () => {
-  if (pular) return;
   const porta = await portaLivre();
   base = `http://localhost:${porta}`;
   servidor = spawn(process.execPath, ['server.js'], {
@@ -90,7 +80,7 @@ before(async () => {
     stdio: 'ignore',
   });
   await esperarServidor(base);
-  navegador = await playwright.chromium.launch();
+  navegador = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   pagina = await novaPagina(await navegador.newContext({ viewport: { width: 1280, height: 900 } }));
   await entrar(pagina, 'e2e@escola.br');
 });
@@ -100,7 +90,7 @@ after(async () => {
   servidor?.kill();
 });
 
-test('login no modo demo e selo de pedidos à IA', { skip: pular }, async () => {
+test('login no modo demo e selo de pedidos à IA', async () => {
   // topo sem detalhe técnico: provedores e cota só aparecem quando há problema (detalhes em chaves.html)
   assert.equal(await pagina.locator('#status-uso').isVisible(), false, 'cota folgada: sem selo');
   assert.match(await pagina.locator('#status-uso').getAttribute('title'), /de 400 pedidos à IA hoje/);
@@ -116,7 +106,7 @@ test('login no modo demo e selo de pedidos à IA', { skip: pular }, async () => 
   assert.equal(await pagina.locator('#menu a[aria-current="page"]').textContent(), 'Minhas aulas');
 });
 
-test('nova aula: aviso (não bloqueante) quando o assunto não aparece na BNCC da série', { skip: pular }, async () => {
+test('nova aula: aviso (não bloqueante) quando o assunto não aparece na BNCC da série', async () => {
   const p = pagina;
   await p.goto(`${base}/#/nova`);
   await controle(p, 'Etapa').selectOption('fundamental');
@@ -130,7 +120,7 @@ test('nova aula: aviso (não bloqueante) quando o assunto não aparece na BNCC d
   assert.equal(await p.getByRole('button', { name: 'Gerar plano de aula' }).isEnabled(), true, 'não bloqueia');
 });
 
-test('Fundamental (História 7º): plano, slides, avaliação, gabarito, correção com linha errada e versões A/B', { skip: pular }, async () => {
+test('Fundamental (História 7º): plano, slides, avaliação, gabarito, correção com linha errada e versões A/B', async () => {
   const p = pagina;
   await novaAula(p, { etapa: 'fundamental', serie: '7', materia: 'historia', assunto: 'Grandes navegações', habilidade: 'EF07HI06' });
   assert.match(await p.locator('.documento').first().innerText(), /EF07HI06/, 'habilidade escolhida no plano');
@@ -187,7 +177,7 @@ test('Fundamental (História 7º): plano, slides, avaliação, gabarito, correç
   assert.equal(await p.locator('text=Desempenho por habilidade da BNCC').count(), 0, 'correção apagada também na tela');
 });
 
-test('Médio (Redação 3ª série): plano, avaliação e gabarito com a rubrica do ENEM', { skip: pular }, async () => {
+test('Médio (Redação 3ª série): plano, avaliação e gabarito com a rubrica do ENEM', async () => {
   const p = pagina;
   await novaAula(p, { etapa: 'medio', serie: '3', materia: 'redacao', assunto: 'Texto dissertativo-argumentativo' });
   await gerarParte(p, 'Avaliação', 'Gerar avaliação', 'Gerar outra avaliação');
@@ -198,7 +188,7 @@ test('Médio (Redação 3ª série): plano, avaliação e gabarito com a rubrica
   assert.equal((gabarito.match(/redija um texto dissertativo-argumentativo/gi) || []).length, 1, 'instrução do ENEM sem duplicar');
 });
 
-test('aula interativa publicada: desafio vazio orienta o aluno e o resultado chega ao professor', { skip: pular }, async () => {
+test('aula interativa publicada: desafio vazio orienta o aluno e o resultado chega ao professor', async () => {
   const p = pagina;
   await novaAula(p, { etapa: 'medio', serie: '1', materia: 'matematica', assunto: 'Função afim' });
   await gerarParte(p, 'Slides', 'Gerar slides', 'Apresentar');
@@ -250,7 +240,7 @@ test('aula interativa publicada: desafio vazio orienta o aluno e o resultado che
   await p.waitForSelector('text=Aluno E2E');
 });
 
-test('planejamento anual e "Detalhar este bimestre"', { skip: pular }, async () => {
+test('planejamento anual e "Detalhar este bimestre"', async () => {
   const p = pagina;
   await p.goto(`${base}/#/bimestre`);
   await controle(p, 'Período').selectOption('anual');
@@ -266,7 +256,7 @@ test('planejamento anual e "Detalhar este bimestre"', { skip: pular }, async () 
   await p.waitForSelector('text=Baixar .docx', { timeout: 30000 });
 });
 
-test('celular estreito (360 px): telas sem rolagem lateral', { skip: pular }, async () => {
+test('celular estreito (360 px): telas sem rolagem lateral', async () => {
   const p360 = await novaPagina(await navegador.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }));
   await entrar(p360, 'e2e@escola.br');
   for (const rota of ['#/aulas', '#/nova', '#/bimestre', '#/turmas', '#/banco', '#/comunidade']) {
@@ -276,7 +266,7 @@ test('celular estreito (360 px): telas sem rolagem lateral', { skip: pular }, as
   }
 });
 
-test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de 44 px', { skip: pular }, async () => {
+test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de 44 px', async () => {
   const cel = await novaPagina(await navegador.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }));
   await entrar(cel, 'e2e@escola.br');
   for (const rota of ['#/aulas', '#/nova', '#/bimestre', '#/turmas', '#/banco', '#/comunidade']) {
@@ -311,6 +301,6 @@ test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de
   await cel.getByRole('button', { name: 'Cancelar' }).click();
 });
 
-test('nenhum erro de JavaScript em nenhuma página', { skip: pular }, () => {
+test('nenhum erro de JavaScript em nenhuma página', () => {
   assert.deepEqual(errosDaPagina, []);
 });

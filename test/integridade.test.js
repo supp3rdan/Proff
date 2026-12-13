@@ -40,3 +40,31 @@ test('JSON fragmentado, pré-processado e limite UTF-8', async () => {
   const grande = { a: 'á'.repeat(400000) };
   for (const body of [grande, JSON.stringify(grande)]) await assert.rejects(lerCorpo({ body }), { status: 413 });
 });
+
+test('cache depende da conta e da confirmação da etapa validada', async (t) => {
+  const { clienteServidor } = await import('../lib/ia.js');
+  process.env.GROQ_API_KEY = 'simulado';
+  process.env.LLM_MOCK = '0';
+  let chamadas = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    chamadas++;
+    return Response.json({ choices: [{ message: { content: '{"etapas":[{"nome":"Teste"}]}' } }], usage: { total_tokens: 10 } });
+  });
+  const pedido = { tarefa: 'plano', sistema: 'teste', usuario: 'exemplo' };
+  const a = await clienteServidor({ professorId: 'a' });
+  const b = await clienteServidor({ professorId: 'b' });
+  await a.gerarJSON(pedido);
+  await a.gerarJSON(pedido);
+  await a.confirmarCache();
+  assert.equal((await a.gerarJSON(pedido)).provedor, 'cache');
+  assert.notEqual((await b.gerarJSON(pedido)).provedor, 'cache');
+  assert.equal(chamadas, 3);
+});
+
+test('o limite de 300 é aplicado mesmo com envios concorrentes', async () => {
+  const a = await db.criarAula({ serie: 1, publica: true });
+  const status = await Promise.all(Array.from({ length: 305 }, () =>
+    db.enviarResultado(a, crypto.randomUUID(), 'Aluno', 1, 1, {})));
+  assert.equal(status.filter((s) => s === 200).length, 300);
+  assert.equal(status.filter((s) => s === 429).length, 5);
+});
