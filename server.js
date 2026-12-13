@@ -8,6 +8,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (process.argv.includes('--demo')) {
+  process.env.LLM_MOCK = '1';
+  process.env.DB_MEMORIA = '1';
+}
+
 const RAIZ = fileURLToPath(new URL('.', import.meta.url));
 carregarEnv(join(RAIZ, '.env'));
 

@@ -6,8 +6,9 @@
   "private": true,
   "scripts": {
     "dev": "node server.js",
-    "demo": "LLM_MOCK=1 DB_MEMORIA=1 node server.js",
-    "test": "node --test test/*.test.js && python3 -m unittest discover -s test -p 'test_*.py'",
+    "demo": "node server.js --demo",
+    "test": "node --test test/*.test.js && npm run test:sympy",
+    "test:sympy": "node scripts/testar-sympy.js",
     "build": "node scripts/build.js",
     "e2e": "node --test --test-concurrency=1 test/e2e/*.e2e.mjs"
   },

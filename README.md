@@ -98,7 +98,7 @@ No modo de demonstração, o login pede só um e-mail e os dados somem quando o 
 npm test                              # tudo (o mesmo comando da CI)
 node --test test/unidade.test.js      # unidade
 node --test test/api.test.js          # integração da API (modo memória)
-python3 -m unittest discover -s test -p 'test_*.py'   # SymPy
+npm run test:sympy   # SymPy
 ```
 
 ## Documentação

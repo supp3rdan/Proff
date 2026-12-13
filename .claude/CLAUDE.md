@@ -21,7 +21,7 @@ npm test            # node --test test/*.test.js + python unittest (test/test_*.
 npm run e2e         # navegador (Playwright do ambiente, NÃO está no package.json): test/e2e/*.e2e.mjs, ~45 s; fora do CI
 node --test test/unidade.test.js            # só unidade
 node --test test/api.test.js                # só integração da API (modo memória)
-python3 -m unittest discover -s test -p 'test_*.py'
+npm run test:sympy
 node --check <arquivo.js>                   # checagem de sintaxe (não há lint nem typecheck)
 ```
 - `npm run build` = `scripts/build.js`: **reescreve `public/` no lugar** (troca `__VERSAO__` pelo SHA). Só a Vercel roda. Ver §4.
