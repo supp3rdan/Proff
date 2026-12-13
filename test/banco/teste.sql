@@ -22,7 +22,7 @@ do $$ begin
 end $$;
 do $$ declare f text;
 begin
-  foreach f in array array['concluir_etapa(uuid,timestamptz,jsonb,jsonb)','enviar_resultado(uuid,bigint,uuid,text,integer,integer,jsonb)','registrar_uso(uuid)','travar_tarefa(uuid,integer)','saude_provedores(integer)'] loop
+  foreach f in array array['contar_aulas_turma(uuid)','concluir_etapa(uuid,timestamptz,jsonb,jsonb)','enviar_resultado(uuid,bigint,uuid,text,integer,integer,jsonb)','registrar_uso(uuid)','travar_tarefa(uuid,integer)','saude_provedores(integer)'] loop
     assert not has_function_privilege('anon',f,'execute');
     assert not has_function_privilege('authenticated',f,'execute');
     assert has_function_privilege('service_role',f,'execute');

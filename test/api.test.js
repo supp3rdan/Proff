@@ -541,3 +541,21 @@ test('editar plano: habilidades da BNCC só da lista oficial da série, com o te
   const de = (await chamar('PATCH', `aulas/${r.aula.id}`, { token: nei, corpo: { plano: { ...semCampo, titulo: 'Outro título' } } })).dados.aula;
   assert.equal(de.titulo, 'Outro título');
 });
+
+test('paginação desempata datas iguais e rejeita cursor inválido', async () => {
+  const db = await import('../lib/db.js');
+  const token = await login('paginacao@example.org');
+  const usuario = await db.usuarioDoToken(token);
+  for (let i = 0; i < 3; i++) {
+    await db.criarAula({ professor_id: usuario.id, assunto: 'Paginar', serie: 1, comunidade: true, atualizado_em: '2026-01-01T00:00:00.000Z' });
+  }
+  for (const rota of ['aulas', 'comunidade']) {
+    const url = `${rota}?busca=Paginar&limite=2`;
+    const a = (await chamar('GET', url, { token })).dados;
+    const b = (await chamar('GET', `${url}&cursor=${encodeURIComponent(a.proxima)}`, { token })).dados;
+    assert.equal(a.aulas.length, 2);
+    assert.equal(b.proxima, null);
+    assert.equal(new Set([...a.aulas, ...b.aulas].map((x) => x.id)).size, 3);
+    assert.equal((await chamar('GET', url + '&cursor=ruim', { token })).status, 400);
+  }
+});

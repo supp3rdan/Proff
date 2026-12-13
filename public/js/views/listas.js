@@ -247,19 +247,31 @@ export async function telaAulas(alvo) {
   const lista = el('div', { classe: 'grade-cartoes' });
 
   const requisicoes = criarContadorDeRequisicoes(); // digitar rápido na busca: só a última resposta vale
-  async function carregar() {
+  let anteriores = [];
+  async function carregar(cursor = '') {
+    if (typeof cursor !== 'string') cursor = '';
+    const acumuladas = cursor ? anteriores : [];
     const id = requisicoes.proxima();
-    substituir(lista, carregando());
-    const q = new URLSearchParams();
+    if (!cursor) substituir(lista, carregando());
+    const q = new URLSearchParams({ limite: '30' });
+    if (cursor) q.set('cursor', cursor);
     if (turma.value) q.set('turma', turma.value);
     if (materia.value) q.set('materia', materia.value);
     if (bimestre.value) q.set('bimestre', bimestre.value);
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
-      const { aulas } = await get(`aulas?${q}`);
+      const { aulas: novas, proxima } = await get(`aulas?${q}`);
       if (!requisicoes.vigente(id)) return;
-      if (!aulas.length) return substituir(lista, q.toString() ? semResultado() : primeiroAcesso());
+      const aulas = [...acumuladas, ...novas];
+      anteriores = aulas;
+      if (!aulas.length) return substituir(lista, q.size > 1 ? semResultado() : primeiroAcesso());
       substituir(lista, ...aulas.map((a) => cartaoAula(a)));
+      if (proxima) lista.append(botao('Carregar mais aulas', ocupado('Carregando…', () => carregar(proxima))));
+      if (cursor && novas.length) {
+        const primeiro = lista.children[acumuladas.length];
+        primeiro.tabIndex = -1;
+        primeiro.focus();
+      }
     } catch (erro) {
       if (requisicoes.vigente(id)) mostrarErro(lista, erro);
     }
@@ -816,14 +828,23 @@ export async function telaComunidade(alvo, ctx) {
   const materia = seletorMateria(null, '', { vazio: ['', 'Todas as matérias'] });
   const busca = el('input', { type: 'search', placeholder: 'Buscar por assunto' });
   const lista = el('div', { classe: 'grade-cartoes' });
-  async function carregar() {
-    substituir(lista, carregando());
-    const q = new URLSearchParams();
+  let anteriores = [];
+  const requisicoes = criarContadorDeRequisicoes();
+  async function carregar(cursor = '') {
+    if (typeof cursor !== 'string') cursor = '';
+    const id = requisicoes.proxima();
+    const acumuladas = cursor ? anteriores : [];
+    if (!cursor) substituir(lista, carregando());
+    const q = new URLSearchParams({ limite: '30' });
+    if (cursor) q.set('cursor', cursor);
     if (serie.value) q.set('serie', serie.value);
     if (materia.value) q.set('materia', materia.value);
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
-      const { aulas } = await get(`comunidade?${q}`);
+      const { aulas: novas, proxima } = await get(`comunidade?${q}`);
+      if (!requisicoes.vigente(id)) return;
+      const aulas = [...acumuladas, ...novas];
+      anteriores = aulas;
       if (!aulas.length) return substituir(lista, vazio('Nenhuma aula compartilhada ainda. Compartilhe as suas na aba "Aula interativa" de cada aula.'));
       substituir(lista, ...aulas.map((a) => {
         // sem texto de "carregando": o rótulo do coração muda sozinho quando a resposta chega
@@ -831,12 +852,15 @@ export async function telaComunidade(alvo, ctx) {
           try {
             const { curtida } = await post(`comunidade/${a.id}/curtir`);
             a.curtida = curtida;
+            curtir.setAttribute('aria-pressed', String(curtida));
             a.curtidas += curtida ? 1 : -1;
             curtir.textContent = `${a.curtida ? '❤️' : '🤍'} ${a.curtidas}`;
           } catch (erro) {
             aviso(erro.message, 'erro');
           }
         }), 'botao botao-pequeno');
+        curtir.setAttribute('aria-label', `Curtir ${a.titulo || a.assunto}`);
+        curtir.setAttribute('aria-pressed', String(a.curtida));
         return el('div', { classe: 'cartao cartao-aula' }, [
           el('div', { classe: 'cartao-aula-topo' }, [el('span', { classe: 'meta', texto: rotuloAula(a) }), el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) })]),
           el('h2', { texto: a.titulo || a.assunto }),
@@ -857,8 +881,14 @@ export async function telaComunidade(alvo, ctx) {
           ]),
         ]);
       }));
+      if (proxima) lista.append(botao('Carregar mais aulas', ocupado('Carregando…', () => carregar(proxima))));
+      if (cursor && novas.length) {
+        const primeiro = lista.children[acumuladas.length];
+        primeiro.tabIndex = -1;
+        primeiro.focus();
+      }
     } catch (erro) {
-      mostrarErro(lista, erro);
+      if (requisicoes.vigente(id)) mostrarErro(lista, erro);
     }
   }
   let espera;

@@ -196,15 +196,31 @@ rota('POST', 'publica/:slug/resultado', async ({ params, corpo }) => {
 });
 
 // ---------- aulas ----------
-rota('GET', 'aulas', async ({ usuario, query }) => ({
-  aulas: await db.listarAulas(usuario.id, {
+function paginacao(query, padrao) {
+  const tamanho = query.limite ? inteiro(query.limite, 1, padrao) : padrao;
+  const [data, uuid, ...extra] = (query.cursor || '').split('|');
+  if (query.cursor && (extra.length || !/^\d{4}-\d{2}-\d{2}T[0-9:.]{8,15}(Z|[+-]\d{2}:\d{2})$/.test(data) || !Number.isFinite(Date.parse(data)))) {
+    throw new ErroHttp(400, 'Cursor inválido.');
+  }
+  return { limite: tamanho + 1, cursor: data ? { data, id: id(uuid) } : null };
+}
+
+function pagina(aulas, limite) {
+  const ultima = aulas[limite - 2];
+  return { aulas: aulas.slice(0, limite - 1), proxima: aulas.length >= limite ? `${ultima.atualizado_em}|${ultima.id}` : null };
+}
+
+rota('GET', 'aulas', async ({ usuario, query }) => {
+  const opcoes = paginacao(query, 200);
+  return pagina(await db.listarAulas(usuario.id, {
+    ...opcoes,
     turmaId: query.turma ? id(query.turma) : null,
     bimestre: query.bimestre ? inteiro(query.bimestre, 1, 4) : null,
     busca: texto(query.busca, 60),
     materia: filtroMateria(query.materia),
     serie: filtroSerie(query.serie),
-  }),
-}));
+  }), opcoes.limite);
+});
 
 rota('POST', 'aulas', async ({ usuario, corpo }) => {
   const entrada = validarNovaAula(corpo);
@@ -595,14 +611,17 @@ rota('DELETE', 'sequencias/:id', async ({ usuario, params }) => {
 
 // ---------- comunidade ----------
 rota('GET', 'comunidade', async ({ usuario, query }) => {
-  const [aulas, minhas] = await Promise.all([
-    db.listarComunidade({ serie: filtroSerie(query.serie), busca: texto(query.busca, 60), materia: filtroMateria(query.materia) }),
+  const opcoes = paginacao(query, 100);
+  const [linhas, minhas] = await Promise.all([
+    db.listarComunidade({ ...opcoes, serie: filtroSerie(query.serie), busca: texto(query.busca, 60), materia: filtroMateria(query.materia) }),
     db.minhasCurtidas(usuario.id),
   ]);
+  const { aulas, proxima } = pagina(linhas, opcoes.limite);
   return {
-    aulas: aulas
-      .map(({ id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, professor_id, criado_em, atualizado_em }) => ({
+    proxima, aulas: aulas
+      .map(({ publica, slug, id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, professor_id, criado_em, atualizado_em }) => ({
         id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, criado_em, atualizado_em,
+        ...(publica && slug ? { publica, slug } : {}),
         minha: professor_id === usuario.id, curtida: minhas.includes(id),
       }))
       .sort((a, b) => b.curtidas - a.curtidas),
