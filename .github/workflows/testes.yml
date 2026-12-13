@@ -20,3 +20,16 @@ jobs:
       - run: npm ci
       - run: pip install -r requirements.txt
       - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: npm run build
+
+  banco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar migrações, acesso, gravações e fila no PostgreSQL descartável
+        run: |
+          sudo systemctl start postgresql
+          cat test/banco/base.sql supabase/migrations/*.sql test/banco/teste.sql | sudo -u postgres psql -X -v ON_ERROR_STOP=1
