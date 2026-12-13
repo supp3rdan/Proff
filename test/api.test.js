@@ -336,6 +336,8 @@ test('Fundamental 2 completo: slides, prova com conferência, interativa e gabar
   const aula = (await chamar('GET', `aulas/${lista[0].id}`, { token: eva })).dados.aula;
   assert.equal(aula.estado.verificacao.metodo, 'unidades+ia');
   const [q5, q6] = aula.estado.prova.questoes.slice(4);
+  assert.equal(q5.verificacao.metodo, 'unidades');
+  assert.equal(q6.verificacao.metodo, 'unidades');
   assert.equal(q5.verificacao.confere, true);
   assert.equal(q6.verificacao.confere, true);
 

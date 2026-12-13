@@ -519,7 +519,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       prova ? botaoCabecalho() : null,
     ));
     if (!prova) {
-      conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'A avaliação está sendo gerada…' : 'A avaliação é criada a partir do plano, com gabarito conferido automaticamente (SymPy + IA).'));
+      conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'A avaliação está sendo gerada…' : 'A avaliação é criada a partir do plano, com revisão automática. Confira o gabarito antes de aplicar.'));
       return;
     }
     if (e.versoes) {
@@ -673,6 +673,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (!prova) return conteudo.append(vazio('O gabarito aparece depois que a avaliação for gerada.'));
     const v = e.verificacao;
     const revisar = prova.questoes.filter((q) => q.verificacao && q.verificacao.confere !== true).map((q) => q.numero);
+    const editadas = prova.questoes.filter((q) => q.verificacao?.editada);
     const metodo = { 'sympy+ia': 'SymPy + IA', 'unidades+ia': 'unidades + IA', rubrica: 'rubrica do ENEM' }[v?.metodo] || 'IA';
     conteudo.append(
       barraAcoes(botao('Imprimir gabarito', () => imprimir('gabarito')), botaoCabecalho()),
@@ -680,7 +681,9 @@ export async function telaAula(alvo, aulaId, ctx) {
         ? el('p', { classe: 'aviso aviso-atencao', texto: 'Não foi possível conferir o gabarito automaticamente. Revise todas as respostas.' })
         : revisar.length
           ? el('p', { classe: 'aviso aviso-atencao', texto: `Revise ${revisar.length === 1 ? 'a questão' : 'as questões'} ${revisar.join(', ')}: a conferência (${metodo}) chegou a outra resposta ou a questão é nova.` })
-          : el('p', { classe: 'aviso aviso-ok', texto: `Gabarito conferido por uma segunda resolução (${metodo}). Todas as respostas bateram.` }),
+          : editadas.length || v.metodo === 'rubrica'
+            ? el('p', { classe: 'aviso', texto: 'Confira as questões editadas e as rubricas antes de aplicar a avaliação.' })
+            : el('p', { classe: 'aviso aviso-ok', texto: `Gabarito conferido por uma segunda resolução (${metodo}). Todas as respostas bateram.` }),
       el('div', { classe: 'documento', 'data-imprimir': 'gabarito' }, [
         ...cabecalhoDoc(`Gabarito: ${prova.titulo}`),
         e.versoes ? el('table', { classe: 'tabela tabela-versoes' }, [
@@ -689,10 +692,13 @@ export async function telaAula(alvo, aulaId, ctx) {
         ]) : null,
         el('ol', { classe: 'questoes' }, prova.questoes.map((q) => {
           const r = q.verificacao && q.verificacao.confere !== true;
+          const origem = q.proposta ? 'Rubrica do ENEM' : q.verificacao?.editada ? 'Edição do professor' :
+            ({ ia: 'Segunda resolução por IA', sympy: 'Comparação simbólica com SymPy', unidades: 'Comparação de grandezas e unidades' }[q.verificacao?.metodo] || 'Confira a resposta antes de usar');
           return el('li', { classe: `questao ${r ? 'questao-revisar' : ''}` }, [
             el('p', { classe: 'meta', texto: `${q.tipo === 'multipla' ? 'Múltipla escolha' : 'Discursiva'}${q.nivel ? ` · ${q.nivel}` : ''}` }),
             el('p', { texto: q.enunciado }),
             el('p', { classe: 'resposta', texto: `Resposta: ${q.resposta}` }),
+            el('p', { classe: 'meta', texto: origem }),
             r && q.verificacao.resposta_verificador ? el('p', { classe: 'divergencia', texto: `A conferência encontrou: ${q.verificacao.resposta_verificador}` }) : null,
             ...(q.verificacao?.alertas || []).map((a) => el('p', { classe: 'divergencia', texto: `Atenção: ${a}` })),
             lista(q.resolucao, true),
