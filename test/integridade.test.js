@@ -15,3 +15,19 @@ test('worker e editor preservam componentes independentes e recusam sobrescrita'
   await db.atualizarAula(b, { titulo: 'Novo' });
   await assert.rejects(db.atualizarAula(b, { titulo: 'Antigo' }), db.Conflito);
 });
+
+test('a tarefa ativa é única e a posse antiga não grava nem repete efeitos', async () => {
+  const a = await db.criarAula({ serie: 1 });
+  const dados = { tipo: 'plano', aula_id: a.id };
+  const t = await db.criarTarefa(dados);
+  assert.equal((await db.criarTarefa(dados)).id, t.id);
+  const antiga = await db.travarTarefa(t.id, -1);
+  const atual = await db.travarTarefa(t.id, 330);
+  const fim = { etapas: [], status: 'pronta' };
+  const efeito = { aula: { titulo: 'Guardada' } };
+  assert.equal(await db.concluirEtapa(antiga, fim, a, efeito), false);
+  assert.equal((await db.obterAula(a.id)).titulo, null);
+  assert.equal(await db.concluirEtapa(atual, fim, a, efeito), true);
+  assert.equal(await db.concluirEtapa(atual, fim, a, efeito), false);
+  assert.equal((await db.obterAula(a.id)).revisao, 1);
+});

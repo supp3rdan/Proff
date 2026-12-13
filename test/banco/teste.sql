@@ -22,11 +22,30 @@ do $$ begin
 end $$;
 do $$ declare f text;
 begin
-  foreach f in array array['registrar_uso(uuid)','travar_tarefa(uuid,integer)','saude_provedores(integer)'] loop
+  foreach f in array array['concluir_etapa(uuid,timestamptz,jsonb,jsonb)','enviar_resultado(uuid,bigint,uuid,text,integer,integer,jsonb)','registrar_uso(uuid)','travar_tarefa(uuid,integer)','saude_provedores(integer)'] loop
     assert not has_function_privilege('anon',f,'execute');
     assert not has_function_privilege('authenticated',f,'execute');
     assert has_function_privilege('service_role',f,'execute');
   end loop;
+end $$;
+update aulas set publica=true;
+do $$ declare a public.aulas; t public.tarefas; tentativa uuid := gen_random_uuid();
+begin
+  select * into a from aulas;
+  assert enviar_resultado(a.id,a.revisao,tentativa,'Teste',1,1,'{}') = 200;
+  assert enviar_resultado(a.id,a.revisao,tentativa,'Teste',1,1,'{}') = 200;
+  assert (select count(*) from resultados)=1;
+  insert into resultados(aula_id,apelido,acertos,total) select a.id,'Exemplo',0,1 from generate_series(1,299);
+  assert enviar_resultado(a.id,a.revisao,gen_random_uuid(),'Teste',1,1,'{}') = 429;
+  insert into tarefas(aula_id,professor_id,tipo) values(a.id,a.professor_id,'plano') returning * into t;
+  select * into t from travar_tarefa(t.id,330);
+  assert concluir_etapa(t.id,now(),'{}','{}')='expirada';
+  assert concluir_etapa(t.id,t.travada_ate,'{"etapas":[],"status":"pronta"}',
+    jsonb_build_object('revisao',a.revisao,'dados','{"titulo":"Gravada"}'::jsonb))='ok';
+  assert exists(select from aulas where titulo='Gravada');
+  assert concluir_etapa(t.id,t.travada_ate,'{}','{}')='expirada';
+  assert registrar_uso(a.professor_id)=1;
+  perform * from saude_provedores(30);
 end $$;
 select 'SUCESSO';
 rollback;

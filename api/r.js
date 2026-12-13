@@ -151,6 +151,16 @@ rota('GET', 'bncc', async ({ query }) => {
 });
 
 // worker: só chamadas internas com o segredo
+// Recuperação diária independente do navegador. Vercel envia CRON_SECRET via Bearer.
+rota('GET', 'worker', async ({ req }) => {
+  const esperado = Buffer.from(process.env.CRON_SECRET || '');
+  const recebido = Buffer.from(tokenDaRequisicao(req));
+  if (!esperado.length || esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) throw new ErroHttp(401, 'Não autorizado.');
+  const tarefas = await db.paradas();
+  const retomadas = await Promise.all(tarefas.map(retomarSeParada));
+  return { retomadas: retomadas.filter(Boolean).length };
+});
+
 rota('POST', 'worker', async ({ req, corpo }) => {
   if (!segredoInterno(req)) throw new ErroHttp(401, 'Não autorizado.');
   processar(id(corpo.tarefa));
