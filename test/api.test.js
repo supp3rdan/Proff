@@ -116,7 +116,7 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   assert.equal((await chamar('POST', `aulas/${aulaId}/avaliar`, { token: ana, corpo: { parte: 'plano', nota: 1 } })).status, 200);
   const terceira = (await chamar('POST', 'aulas', { token: bia, corpo: { serie: '1', assunto: 'Função afim e gráficos' } })).dados;
   const tarefaRef = await esperarTarefa(bia, terceira.tarefa.id);
-  assert.match(tarefaRef.etapas.find((e) => e.id === 'plano').detalhe, /referência/);
+  assert.doesNotMatch(tarefaRef.etapas.find((e) => e.id === 'plano').detalhe, /referência/);
 
   // link público + resultados dos alunos
   const pub = await chamar('POST', `aulas/${aulaId}/publicar`, { token: ana, corpo: { publica: true } });
@@ -149,7 +149,8 @@ test('fluxo completo, segurança entre professores e funções novas', async () 
   assert.equal(lista[0].minha, false);
   assert.equal((await chamar('POST', `comunidade/${aulaId}/curtir`, { token: bia })).dados.curtida, true);
   const usada = (await chamar('POST', `comunidade/${aulaId}/usar`, { token: bia })).dados.aula;
-  assert.equal(usada.origem_id, aulaId);
+  assert.equal(usada.origem_id, null);
+  for (const campo of ['turma_id', 'professor_id', 'observacoes', 'estado', 'slug', 'origem_id']) assert.ok(!(campo in lista[0]));
   assert.equal((await chamar('GET', `aulas/${usada.id}`, { token: bia })).dados.aula.estado.slides.slides.length > 0, true);
 
   // versão de outro nível: novo plano
@@ -385,6 +386,16 @@ test('facilitadores: correção em lote, painel por habilidade, pedidos restante
   // outro professor não corrige a aula de Gil
   const hel = await login('hel@escola.br');
   assert.equal((await chamar('POST', `aulas/${id}/correcao`, { token: hel, corpo: { texto: 'Ana: A A A A' } })).status, 404);
+
+  await chamar('POST', `aulas/${id}/publicar`, { token: gil, corpo: { comunidade: true } });
+  const compartilhada = (await chamar('POST', `comunidade/${id}/usar`, { token: hel })).dados.aula;
+  const clone = (await chamar('POST', `aulas/${id}/duplicar`, { token: gil })).dados.aula;
+  for (const copia of [compartilhada, clone]) {
+    assert.ok(copia.estado.prova);
+    assert.ok(!copia.estado.correcao);
+  }
+  assert.equal(compartilhada.observacoes, '');
+  assert.equal((await chamar('GET', `aulas/${id}`, { token: gil })).dados.aula.estado.correcao.alunos.length, 2);
 
   // painel da turma por habilidade
   const painel = (await chamar('GET', `turmas/${turma.id}/painel`, { token: gil })).dados;

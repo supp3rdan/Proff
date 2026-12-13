@@ -80,6 +80,12 @@ const filtroHabilidade = (v) => (/^E[FM][0-9A-Z]{6,8}$/.test(String(v || '').toU
 
 const DIFICULDADES = ['fácil', 'médio', 'difícil'];
 
+// Só partes pedagógicas conhecidas. Campos novos ficam privados por padrão.
+function conteudoDaCopia(estado) {
+  return Object.fromEntries(['visao', 'plano', 'materiais', 'secoes', 'slides', 'questoes', 'prova', 'interativa']
+    .filter((parte) => Object.hasOwn(estado, parte)).map((parte) => [parte, estado[parte]]));
+}
+
 /** Campos de matéria de uma aula (aulas antigas: Matemática do Ensino Médio). */
 const camposDeMateria = (a) => ({ etapa: a.etapa || etapaDaSerie(a.serie), materia: a.materia || MATERIA_PADRAO, habilidades: a.habilidades || [] });
 
@@ -303,7 +309,7 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
     professor_id: usuario.id, turma_id: turmaId, serie: destino.serie, etapa: destino.etapa, materia: destino.materia, habilidades: destino.habilidades,
     assunto: aula.assunto, observacoes: aula.observacoes,
     nivel, bimestre: aula.bimestre, titulo: mesmaVersao ? `${aula.titulo || aula.assunto} (cópia)` : null,
-    estado: mesmaVersao ? aula.estado : {}, origem_id: aula.id,
+    estado: mesmaVersao ? conteudoDaCopia(aula.estado) : {}, origem_id: aula.id,
   });
   const tarefa = mesmaVersao ? null : await iniciarTarefa({ tipo: 'plano', professorId: usuario.id, aula: nova });
   return { aula: nova, tarefa };
@@ -574,7 +580,10 @@ rota('GET', 'comunidade', async ({ usuario, query }) => {
   ]);
   return {
     aulas: aulas
-      .map(({ professor_id, ...a }) => ({ ...a, minha: professor_id === usuario.id, curtida: minhas.includes(a.id) }))
+      .map(({ id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, professor_id, criado_em, atualizado_em }) => ({
+        id, serie, etapa, materia, habilidades, titulo, assunto, nivel, tem, curtidas, criado_em, atualizado_em,
+        minha: professor_id === usuario.id, curtida: minhas.includes(id),
+      }))
       .sort((a, b) => b.curtidas - a.curtidas),
   };
 });
@@ -593,8 +602,8 @@ rota('POST', 'comunidade/:id/curtir', async ({ usuario, params }) => {
 rota('POST', 'comunidade/:id/usar', async ({ usuario, params }) => {
   const origem = await aulaDaComunidade(params.id);
   const aula = await db.criarAula({
-    professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, observacoes: origem.observacoes, nivel: origem.nivel,
-    titulo: origem.titulo, estado: origem.estado, origem_id: origem.id,
+    professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, nivel: origem.nivel,
+    titulo: origem.titulo, estado: conteudoDaCopia(origem.estado),
   });
   return { aula };
 });
