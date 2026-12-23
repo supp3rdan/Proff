@@ -166,6 +166,7 @@ Env: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (publishable `sb_publishable_…` ou le
 - Supabase: chaves `anon`/`service_role` legadas saem no fim de 2026; nomes das env continuam, valores podem ser `sb_publishable_`/`sb_secret_`.
 - Previews da Vercel exigem "Protection Bypass for Automation" para o worker encadear; `APP_URL` só em Production.
 - Ambiente de sandbox bloqueia CDNs (KaTeX, Google Fonts, supabase-js): testes de navegador servem KaTeX local; `public/conheca` usa fontes próprias.
+- Avançar a `main` para um commit que já virou prévia (fast-forward) não gerou deploy de produção: mesclar com commit próprio (`--no-ff`) e conferir o site. Commit vazio também não serve (`ignoreCommand`).
 - `/conheca` precisa da barra final (caminhos relativos): redirect em `vercel.json` e em `server.js`.
 - Rolagem suave faz verificadores de foco falharem; só com `prefers-reduced-motion: no-preference`.
 - Teste e2e de navegador (`e2e_vercel.py`) **não está no repositório**.
