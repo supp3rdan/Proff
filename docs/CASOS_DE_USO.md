@@ -39,6 +39,7 @@ flowchart LR
     UC08(["UC08 Exportar PowerPoint ou imprimir"])
     UC09(["UC09 Duplicar em outro nível"])
     UC10(["UC10 Avaliar conteúdo com 👍 ou 👎"])
+    UC24(["UC24 Colocar imagem em um slide"])
   end
 
   subgraph Turma["Turmas e alunos"]
@@ -46,6 +47,9 @@ flowchart LR
     UC12(["UC12 Publicar aula interativa"])
     UC13(["UC13 Responder e enviar resultado"])
     UC14(["UC14 Ver resultados e painel da turma"])
+    UC20(["UC20 Corrigir a prova em lote"])
+    UC22(["UC22 Usar o cartão-resposta"])
+    UC23(["UC23 Corrigir discursivas e redações"])
   end
 
   subgraph Planejamento
@@ -75,6 +79,12 @@ flowchart LR
   PROF --> UC15
   PROF --> UC16
   PROF --> UC17
+  PROF --> UC20
+  PROF --> UC22
+  PROF --> UC23
+  PROF --> UC24
+  UC22 -.->|"preenche"| UC20
+  UC23 --> IA
   ALU --> UC13
   WRK --> UC18
   PROF --> UC19

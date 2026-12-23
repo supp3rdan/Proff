@@ -16,6 +16,10 @@ Gerador de plano de aula, slides e prova com gabarito conferido, do 6º ano do E
 |---|---|
 | ![Plano de aula de História do 7º ano sobre as Grandes navegações, com as habilidades EF07HI06 e EF07HI02 no texto oficial da BNCC](docs/screenshots/fundamental-historia-7ano-plano.png) | ![Gabarito de Redação da 3ª série: questões sobre as competências do ENEM e a proposta de redação corrigida pela rubrica oficial](docs/screenshots/medio-redacao-3serie-gabarito-enem.png) |
 
+| Avaliação montada do banco | Cartão-resposta lido pela câmera | Discursivas com sugestão da IA |
+|---|---|---|
+| ![Janela para montar a avaliação do banco, com habilidades, quantidade e dificuldade](docs/screenshots/avaliacao-do-banco.png) | ![Cartão-resposta impresso pelo Proff, com número de chamada e quatro questões preenchidas](docs/screenshots/cartao-resposta.png) | ![Correção de discursivas: nota sugerida por critério, com trecho da resposta e botão Aceitar nota](docs/screenshots/correcao-discursivas.png) |
+
 Prints capturados no modo de demonstração (`npm run demo`), que roda sem Supabase e com IA simulada (o conteúdo é de exemplo): para testar, entre com qualquer e-mail.
 
 ## Problema que resolve
@@ -49,13 +53,14 @@ Facilitadores: correção em lote da prova com desempenho por habilidade da BNCC
 | Parte | Tecnologia |
 |---|---|
 | Front-end | HTML, CSS e JavaScript (módulos ES) sem framework nem bundler, em `public/` |
-| Bibliotecas do navegador (CDN) | supabase-js 2, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1, MathJax 3.2.2, Reveal.js 5.1.0, qrcode-generator 1.4.4 |
+| Bibliotecas do navegador (CDN) | supabase-js 2, KaTeX 0.16.11, pptxgenjs 3.12.0, docx 9.8.1, MathJax 3.2.2, qrcode-generator 1.4.4 |
 | Back-end | Funções serverless na **Vercel**: Node.js ≥ 20 (`api/r.js`) e Python 3.12 com SymPy 1.14 (`api/sympy_comparar.py`) |
-| Banco e login | **Supabase** (Postgres com RLS, Auth, Realtime) |
+| Banco e login | **Supabase** (Postgres com RLS, Auth, Realtime e Storage para as imagens enviadas) |
 | IA | Groq, Gemini e OpenRouter, com troca automática de provedor e modelo |
-| Testes | `node:test` e `unittest` (Python); CI no GitHub Actions |
+| Testes | `node:test` e `unittest` (Python) na CI do GitHub Actions; Playwright para os testes de navegador |
+| Imagens livres | API do Wikimedia Commons |
 | Validação no servidor | Zod 4 (`lib/validacao.js`) |
-| Pacotes | npm (`@supabase/supabase-js`, `@vercel/functions`, `zod`; `docx` só nos testes) e pip (`sympy`) |
+| Pacotes | npm (`@supabase/supabase-js`, `@vercel/functions`, `zod`; `docx` e `pptxgenjs` só nos testes) e pip (`sympy`) |
 
 ## Pré-requisitos
 
@@ -106,7 +111,9 @@ No modo de demonstração, o login pede só um e-mail e os dados somem quando o 
 npm test                              # tudo (o mesmo comando da CI)
 node --test test/unidade.test.js      # unidade
 node --test test/api.test.js          # integração da API (modo memória)
-npm run test:sympy   # SymPy
+node --test test/novidades.test.js test/novidades-api.test.js   # correção, cartão, banco, imagens e fila
+npm run test:sympy                    # SymPy
+npm run e2e                           # navegador, no modo demonstração (exige Playwright instalado; fora da CI)
 ```
 
 ## Documentação
@@ -118,7 +125,9 @@ npm run test:sympy   # SymPy
 | [docs/CASOS_DE_USO.md](docs/CASOS_DE_USO.md) | Atores, diagrama de casos de uso, regras de negócio e especificação de cada caso |
 | [docs/OPERACAO_E_DEPLOY.md](docs/OPERACAO_E_DEPLOY.md) | CI/CD, deploy na Vercel, variáveis de ambiente, monitoramento e solução de problemas |
 | [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md) | Passo a passo para configurar Supabase e Vercel do zero |
-| [.claude/CLAUDE.md](.claude/CLAUDE.md) | Memória resumida para o Claude Code (mapa de arquivos, regras e bugs já corrigidos) |
+| [docs/ERROS_CORRIGIDOS.md](docs/ERROS_CORRIGIDOS.md) | Bugs já corrigidos, com causa e regra para não voltarem |
+| [docs/HANDOFF_SESSAO.md](docs/HANDOFF_SESSAO.md) | Situação atual, o que falta e o que ainda precisa de teste real |
+| [.claude/CLAUDE.md](.claude/CLAUDE.md) e [AGENTS.md](AGENTS.md) | Guia curto para assistentes de IA: regras e onde procurar cada assunto |
 
 ## Estrutura
 
@@ -129,13 +138,13 @@ lib/                     servidor: dados (db.js), IA (ia.js), fila (tarefas.js),
 supabase/migrations/     banco: tabelas, RLS, funções, tempo real, matérias e BNCC completa
 scripts/                 build, extração da BNCC oficial (bncc-extrair.py) e SQL da BNCC (bncc-sql.js)
 public/app.js, public/js/  aplicativo do professor
-public/core/             núcleo compartilhado navegador/servidor: catálogo de matérias, BNCC, prompts, IA, validação, LaTeX, provas A/B
+public/core/             núcleo compartilhado navegador/servidor: catálogo de matérias, BNCC, prompts, IA, validação, LaTeX, provas A/B, correção, cartão-resposta, banco, imagens
 public/interativa/       página da aula interativa
 public/pptx*.js, slides* slides e exportação para PowerPoint
 public/conheca/          página de apresentação (feita com a taste-skill, licença MIT)
 server.js                servidor local que imita a Vercel
 vercel.json              build, funções, reescritas e cabeçalhos
-test/                    testes de unidade, integração e SymPy
+test/                    testes de unidade, integração, SymPy e navegador (e2e/)
 ```
 
 ## Limitações

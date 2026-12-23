@@ -34,7 +34,7 @@ flowchart LR
 | Funções | `api/r.js` (Node, `maxDuration` 300 s, inclui `public/core/**`, `public/interativa/**`, `lib/**`); `api/sympy_comparar.py` (Python, 30 s, `requirements.txt`) | API e conferência simbólica |
 | Reescritas | `/v1/:rota*` → `/api/r?rota=:rota*`; `/a/:slug` → `/api/r?rota=publica/:slug` | Endereços curtos da API e da aula do aluno |
 | Redirecionamento | `/conheca` → `/conheca/` (permanente) | Caminhos relativos da apresentação |
-| Banco | `supabase/migrations/`, nesta ordem: `20261124000000_proff.sql`, `20261125000000_planejamento_detalhado.sql`, `20261211000000_materias.sql` (matérias, etapa/matéria/habilidades em aulas, turmas, sequências e questões) `20261211000001_bncc_completa.sql` (883 habilidades com texto oficial) e `20261212000000_uso_diario_manaus.sql` (o limite diário vira à meia-noite de Manaus) | Rodados à mão no SQL Editor do Supabase; todos podem ser rodados de novo. Dados antigos viram Matemática na etapa da série |
+| Banco | `supabase/migrations/`, nesta ordem: `20261124000000_proff.sql`, `20261125000000_planejamento_detalhado.sql`, `20261211000000_materias.sql` (matérias, etapa/matéria/habilidades em aulas, turmas, sequências e questões), `20261211000001_bncc_completa.sql` (883 habilidades com texto oficial) e `20261212000000_uso_diario_manaus.sql` (o limite diário vira à meia-noite de Manaus) | Rodados à mão no SQL Editor do Supabase; todos podem ser rodados de novo. Dados antigos viram Matemática na etapa da série |
 | BNCC | `scripts/bncc-extrair.py` → `public/core/bncc-dados.js`; `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql` | Só quando a BNCC oficial mudar; o teste "BNCC e matérias do código são as mesmas do SQL" acusa diferença |
 
 **Containerização:** não há. O projeto não tem Dockerfile nem docker-compose; o ambiente de execução é o da Vercel (funções serverless) e, localmente, `node server.js`.
@@ -93,6 +93,14 @@ npm test
 Limpeza opcional comentada no fim da migration: apagar `eventos_ia` e `cache_ia` antigos de tempos em tempos (não há rotina automática).
 
 ## 5. Solução de problemas
+
+| Mudou na versão de 23/12/2026 | O que saber |
+|---|---|
+| Várias partes falham com 429 "por minuto" | `ETAPAS_PARALELAS=1` na Vercel e Redeploy |
+| Erro "Armazenamento: …" ao enviar imagem | Conferir `SUPABASE_SERVICE_ROLE_KEY` e, no painel do Supabase, Storage → balde `imagens-aulas` (público, criado no 1º envio) |
+| `main` atualizada, mas o site continua antigo | O commit já tinha virado prévia: enviar um commit novo que mude algo além de `.md`, ou promover a prévia no painel da Vercel |
+
+### Geral
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|

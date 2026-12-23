@@ -278,7 +278,7 @@ Preenchida etapa por etapa pela fila (`lib/tarefas.js`) e editável pelo profess
 | `plano` | etapa `plano` | Plano de aula (inclui `titulo` e habilidades BNCC conferidas) |
 | `materiais.<seção>` | etapa `material` ou `artigo` | Material de cada seção da aula |
 | `secoes.<seção>` | etapa `formatar` | Slides de cada seção |
-| `slides` | etapa `montar-slides` | Apresentação completa (`slides.slides[]`) |
+| `slides` | etapa `montar-slides` | Apresentação completa (`slides.slides[]`). Slide `conteudo` pode ter `imagem`: `{url, origem: 'commons' ou 'professor', alt, autor, licenca, licenca_url, pagina}` |
 | `questoes.multipla`, `questoes.discursiva` | etapas `questoes:*` | Questões antes da conferência |
 | `prova` | etapa `conferir` ou `questoes-do-banco` | `titulo`, `instrucoes`, `questoes[]` (cada uma com `numero`, `tipo`, `enunciado`, `alternativas`, `resposta`, `resolucao`, `verificacao`) |
 | `verificacao` | etapa `conferir` | Resultado da conferência (`concluida`, `metodo` `ia` ou `sympy+ia`, `provedor`) |
@@ -327,6 +327,24 @@ Saída: `{ "aula": {...}, "tarefa": {...} }`. A tarefa já começa com o tipo `p
 ### `POST /v1/aulas/:id/gerar`
 
 Entrada: `{ "tipo": "plano" | "slides" | "prova" | "interativa", "novo": false }`. 409 se a parte ainda está em preparação para a matéria (`parteDisponivel`). Exige plano antes de slides e prova, e slides antes da interativa (409). Se já existe tarefa ativa do mesmo tipo, devolve ela. Se a parte já está pronta ou `novo` é verdadeiro, limpa a parte e gera de novo sem cache.
+
+### Rotas da aula (resumo)
+
+| Rota | Entrada | Observação |
+|---|---|---|
+| `PATCH /v1/aulas/:id` | `plano`, `slides`, `prova` e campos da aula | mudar a prova zera `versoes` e `correcao`; imagem de slide é conferida (`limparImagem`) |
+| `POST …/duplicar` | `{nivel, serie, turma_id}` | mesmo nível e série copia o conteúdo sem a correção; senão gera novo plano |
+| `POST …/regerar-slide` | `{indice, pedido}` | mantém a imagem do slide |
+| `POST …/regerar-questao` | `{numero, pedido}` | a questão nova entra no banco |
+| `POST …/questoes-do-banco` | `{ids: [até 30], substituir}` | respeita a ordem dos ids; zera `versoes` e `correcao` |
+| `POST …/imagem` | `{dados: base64}` (até 500 KB; JPEG, PNG ou WebP) | devolve `{url}`; o slide é salvo depois pelo `PATCH` |
+| `POST …/publicar` | `{publica, comunidade}` | 409 sem jogos (`publica`) ou sem plano (`comunidade`) |
+| `POST …/correcao` | `{texto}`, uma linha por aluno: `Nome (B): A C B` | `""` apaga a múltipla escolha e preserva as discursivas; devolve `{correcao, erros, resumo}` |
+| `POST …/correcao/discursivas` | `{numero, respostas: [{nome, texto}], segunda}` | até 10 respostas, ou 1 redação; devolve `{correcao, provedor}`; 409 com geração em andamento |
+| `PATCH …/correcao/discursivas` | `{numero, notas: [{nome, nota}]}` | `nota` de 0 a 1 (redação: pontos ÷ 1000); marca como revisada |
+| `POST …/correcao/discursivas/apagar` | `{numero}` | apaga textos e notas da questão |
+
+`GET /v1/uso` → `{usadas, limite, restantes, dia}` (dia de Manaus). `GET /v1/turmas/:id/painel` inclui `habilidades`.
 
 ### `POST /v1/publica/:slug/resultado` (sem login)
 

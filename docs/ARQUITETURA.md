@@ -34,7 +34,7 @@ flowchart LR
     OR["OpenRouter"]
   end
 
-  CDN["CDN jsDelivr<br/>KaTeX, pptxgenjs, MathJax, Reveal.js, supabase-js, qrcode"]
+  CDN["CDN jsDelivr<br/>KaTeX, pptxgenjs, MathJax, docx, supabase-js, qrcode"]
 
   APP -->|"GET arquivos"| ESTATICO
   APP -->|"/v1/rota + Bearer"| API
@@ -47,7 +47,7 @@ flowchart LR
   LIB -->|"service_role"| PG
   LIB -->|"valida token"| AUTH
   LIB -->|"x-worker-secret"| SYMPY
-  LIB -->|"worker: próxima etapa"| API
+  LIB -->|"worker: próximo lote"| API
   CORE --> GROQ
   CORE --> GEMINI
   CORE --> OR
@@ -82,7 +82,7 @@ flowchart LR
 | Groq, Gemini, OpenRouter | Geração de conteúdo e conferência de gabarito | `public/core/llm.js`, `lib/ia.js` |
 | Supabase Storage | Imagens enviadas pelo professor (balde público `imagens-aulas`, criado no 1º envio) | `lib/db.js` (`salvarImagem`) |
 | Wikimedia Commons | Busca de imagens livres, direto do navegador | `public/core/imagens.js`, `public/js/views/aula-imagens.js` |
-| jsDelivr | KaTeX, pptxgenjs, MathJax (fórmulas em imagem no .pptx), Reveal.js (apresentação), docx 9.8.1 (planejamento em Word), supabase-js, qrcode-generator | `public/index.html`, `public/slides.html`, `public/pptx-matematica.js`, `public/js/sessao.js`, `public/js/views/aula.js` |
+| jsDelivr | KaTeX, pptxgenjs, MathJax (fórmulas em imagem no .pptx), docx 9.8.1 (planejamento em Word), supabase-js, qrcode-generator | `public/index.html`, `public/slides.html`, `public/pptx-matematica.js`, `public/js/sessao.js`, `public/js/views/aula.js` |
 | Google Classroom e WhatsApp | Só links de compartilhamento (`classroom.google.com/share?url=…`, `wa.me/?text=…`); sem API | `public/js/views/aula.js` |
 
 ## 2. Fluxos principais
@@ -304,7 +304,9 @@ flowchart LR
 | Decisão | Motivo (no código) |
 |---|---|
 | Uma função Node para todas as rotas (`api/r.js`) | Limite de funções do plano gratuito da Vercel (comentário no topo do arquivo) |
-| Fila com uma etapa por execução | Evitar o tempo limite das funções e mostrar progresso por etapa |
+| Fila com um lote de etapas por execução | Evitar o tempo limite das funções, mostrar progresso por etapa e gerar em paralelo só o que é independente |
+| Leitura do cartão-resposta no navegador | A foto do aluno não sai do aparelho e não gasta IA |
+| Nota de discursiva só depois do aceite do professor | A IA erra; critérios, níveis e soma são conferidos por código |
 | `public/core/` compartilhado | O mesmo código de prompts e validação roda no navegador e no servidor; o `vercel.json` inclui a pasta na função (`includeFiles`) |
 | Chaves de IA só no servidor | `lib/ia.js` lê do ambiente; o navegador nunca recebe as chaves |
 | `service_role` no servidor + RLS no banco | O backend confere o dono no código (`aulaDoProfessor`, `turmaDoProfessor`…) e o RLS protege o acesso direto pelo navegador |
@@ -340,3 +342,54 @@ flowchart LR
 - Erros do servidor vão para o log da função (`console.warn`/`console.error`), visível em **Vercel → Deployments → Functions/Logs**.
 - O app mostra no topo os provedores configurados (`GET /v1/status`).
 - Não há ferramenta de métricas, alertas ou rastreamento externa configurada no repositório.
+
+## 7. Mapa detalhado de arquivos
+
+Para consulta: procure pela responsabilidade (`grep -i "correção" docs/ARQUITETURA.md`). O resumo está no [guia da IA](../.claude/CLAUDE.md).
+
+| Responsabilidade | Caminho |
+|---|---|
+| API (única função Vercel, todas as rotas via `rota(MÉTODO,'caminho')`) | `api/r.js` |
+| Conferência simbólica de gabarito | `api/sympy_comparar.py` (exige `WORKER_SECRET`) |
+| Dados (Supabase **ou** memória `DB_MEMORIA=1`), auth `usuarioDoToken`, `urlSupabase()`, `chaveAmbiente()` | `lib/db.js` |
+| Cliente IA servidor: cache sha256, limite diário, saúde dos provedores, retry | `lib/ia.js` |
+| Fila/etapas, worker, retomada, chamada ao SymPy | `lib/tarefas.js` |
+| HTTP util (corpo ≤800 KB, token, HTML) | `lib/http.js` |
+| Validação Zod das entradas (aula, turma, sequência, `GET bncc`) → `ErroEntrada` | `lib/validacao.js` |
+| Painel de resultados | `lib/resultados.js` |
+| Schema, RLS, RPCs, realtime (idempotente; rodar na ordem) | `supabase/migrations/20261124000000_proff.sql` → `20261125000000_planejamento_detalhado.sql` (`sequencias.detalhes`) → `20261211000000_materias.sql` (tabela `materias`, `etapa`/`materia`/`habilidades`, gatilho `preencher_etapa`) → `20261211000001_bncc_completa.sql` (gerado) → `20261212000000_uso_diario_manaus.sql` (`registrar_uso` no dia de Manaus) |
+| Catálogo: etapas (6–9 EF, 1–3 EM), 14 matérias, `parteDisponivel`, `rotuloSerie` | `public/core/catalogo.js` (espelho: tabela `materias`, teste compara) |
+| BNCC oficial: 883 habilidades (texto MEC) / consulta `habilidadesDe`, `relevantes`, `infoDoCodigo` | `public/core/bncc-dados.js` (gerado por `scripts/bncc-extrair.py`) / `public/core/bncc.js` (só servidor e testes; navegador usa `GET /v1/bncc`) |
+| SQL da BNCC (espelho, teste compara); em 12 partes ≤23 KB para colar no SQL Editor | `node scripts/bncc-sql.js > supabase/migrations/20261211000001_bncc_completa.sql`; `node scripts/bncc-sql.js --max-bytes=22000` → `supabase/bncc-em-partes/` (teste compara) |
+| Regras, roteiro e campos da visão por matéria; assuntos sugeridos | `public/core/prompt-base.js`; `public/core/assuntos.js` |
+| Provedores/modelos, fallback, `corrigirChaves`, mock | `public/core/llm.js`, `public/core/mock.js` |
+| Prompts (`regras(entrada)` por matéria, marca `[materia:id]` p/ mock), níveis | `public/core/prompts.js` |
+| Validadores por matéria (estrutura das questões, `[CONFERIR]`, unidades/segurança em Ciências, texto-base em LP, datas/séculos em História/Geografia/Arte, dado com fonte em Geografia/Sociologia, texto em inglês, plano de Ed. Física, equações balanceadas em Química, citação literal em Filosofia/Sociologia, rubrica do ENEM em Redação), mock das matérias liberadas | `public/core/validadores.js`, `public/core/mock-materias.js` |
+| Partes da aula por matéria (`secoesDaMateria`: fora de Matemática, Física e Química têm 4 partes, sem "Fórmulas"; slides levam `secaoTitulo`) | `public/core/estrutura.js` |
+| Geração/validação (`validarEntrada`, `entradaDaAula`, `conferirProva`, `conferirBncc`) | `public/core/gerador.js` |
+| Estrutura de seções da aula | `public/core/estrutura.js` |
+| Correção em lote (múltipla escolha, versões A/B), desempenho por habilidade (`q.habilidade` só do plano), sugestões de reforço, painel da turma | `public/core/correcao.js` |
+| Discursivas e redação: IA sugere, professor aceita (`estado.correcao.discursivas[numero]`); critérios, níveis e soma por código; nome nunca vai à IA; `sigiloso` = fora do `cache_ia` | `public/core/discursivas.js`, `sugerirCorrecao` (gerador), tela `public/js/views/aula-correcao.js` |
+| Cartão-resposta: geometria única em mm para imprimir (SVG) e ler a foto (tudo no navegador, foto não sai do aparelho); saída = linhas da correção em lote | `public/core/cartao.js`, `aula-correcao.js`; fotos simuladas em `test/apoio-cartao.js` |
+| Avaliação montada do banco (sorteio por habilidade/dificuldade, sem IA) | `public/core/banco.js`, `public/js/views/aula-banco.js` |
+| Imagem no slide `conteudo` (`slide.imagem`): Commons (só licença livre com autor) ou envio; crédito sempre junto na tela e no .pptx; Storage balde `imagens-aulas` criado no 1º envio | `public/core/imagens.js`, `public/js/views/aula-imagens.js`, `db.salvarImagem` |
+| Regras puras de UI testáveis: nome de arquivo seguro e slides por aula no localStorage (`arquivos.js`); requisição mais recente vale, campo só com espaços, erros do polling, estágio da tarefa (`assincrono.js`); número digitado, retorno do desafio, pares, chave do progresso, limites do gráfico (`jogos.js`, também embutido na página do aluno por `montar.js`: só `export function`) | `public/core/arquivos.js`, `public/core/assincrono.js`, `public/core/jogos.js` |
+| Aula interativa: dados / montagem HTML / runtime | `public/core/interativa.js`, `public/interativa/{montar.js,runtime.js,pagina.css}` |
+| LaTeX sem `$` → delimitado | `public/core/latex.js` |
+| Provas A/B (embaralhamento por semente) | `public/core/versoes.js` |
+| Planejamento do bimestre e anual: `promptPlanejamento`/`promptPlanejamentoAnual`, `validarPlanejamento`/`validarPlanejamentoAnual` (4 bimestres, BNCC sem repetir, `cobertura`), .docx (tabela por bimestre; `ehAnual`) | `public/core/prompts.js`, `public/core/gerador.js`, `public/core/planejamento-docx.js`; telas `telaBimestre`, `telaSequencia` |
+| App: login/sessão/fila | `public/js/sessao.js`; HTTP `public/js/api.js`; DOM `public/js/ui.js` |
+| Telas | `public/js/views/aula.js`, `public/js/views/listas.js`; rotas em `public/app.js` |
+| Slides HTML / PowerPoint | `public/slides-render.js`, `public/slides.html`, `public/pptx.js`, `public/pptx-matematica.js` |
+| Modo Apresentar (palco 1280×720 escalado, setas/deslize, contador, anotações `S`, tela cheia `F`, Sair; `#n` na URL) | `public/slides.html` + regras puras `public/core/apresentacao.js` |
+| Revisão de fatos dos slides fora de Matemática: etapa opcional `revisao-factual` (2º modelo, `promptRevisaoFactual`, `revisarSlides`) + `anacronismosPossiveis` por código → `slide.revisao` (caixa "⚠ Revisar"; some ao editar o slide) | `public/core/{prompts,gerador,validadores}.js`, `lib/tarefas.js` |
+| Listas leves: `CAMPOS_RESUMO_ESTADO` (caminhos JSON do PostgREST, sem baixar `estado`), `resumoAula`, `contarAulasPorTurma` (GET turmas) | `lib/db.js` |
+| Textos e plural (`contagem`, `plural`), selo de uso discreto (`seloDeUso`: só ≤15% restante); provedores/cota/versão só em `chaves.html` ("Situação agora") | `public/core/texto.js`, `public/app.js`, `public/chaves.html` |
+| Página de apresentação (estática) | `public/conheca/` |
+| Página de chaves/config | `public/chaves.html` |
+| Servidor local que imita a Vercel | `server.js` |
+| Rotas, funções, redirects, headers | `vercel.json` |
+| Variáveis de ambiente (modelo) | `.env.example`; guia: `docs/CONFIGURACAO.md` |
+| Testes | `test/unidade.test.js`, `test/api.test.js`, `test/test_sympy.py`; e2e `test/e2e/proff.e2e.mjs` (sobe `server.js` demo em porta livre, bloqueia CDNs, pula se não houver Playwright) |
+| Celular (≤640 px): abas da aula viram `<select>` "Parte da aula" (`.abas-celular`), menu recolhido em "☰ <tela>" (`.botao-menu`), "Excluir aula" só na `.zona-perigo` com confirmação; botões de ícone com `rotular()` (ui.js); progresso da tarefa `progressoDaTarefa` (assincrono.js) | `public/js/views/aula.js`, `public/app.js`, `public/style.css` |
+| Assunto x BNCC da série (aviso não bloqueante na nova aula): `relacaoDoAssunto` (radical de 4 letras), `avisarAssuntoForaDaSerie` (só Fundamental 2, fora do Inglês) | `public/core/bncc.js`; rota `GET bncc?assunto=` |
