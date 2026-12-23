@@ -119,7 +119,7 @@ Limpeza opcional comentada no fim da migration: apagar `eventos_ia` e `cache_ia`
 | Navegador mostra versão antiga | Cache | Recarregar; conferir se o build trocou `__VERSAO__` |
 | Aluno vê "Esta aula não está mais disponível" | Aula despublicada, excluída ou sem jogos | Gerar a aula interativa e ativar o link de novo |
 | Link do aluno pede login da Vercel | Proteção de previews | Usar o link de produção |
-| Projeto do Supabase pausado | Inatividade no plano gratuito | Reativar no painel do Supabase |
+| Login diz "O serviço de login não respondeu" | Projeto do Supabase pausado (pouca atividade no plano gratuito) ou reiniciando | Painel do Supabase → projeto → Resume project; o endereço leva alguns minutos para voltar |
 | "O banco de dados precisa ser atualizado" no bimestre | Coluna `sequencias.detalhes` não existe | Rodar `supabase/migrations/20261125000000_planejamento_detalhado.sql` no SQL Editor |
 | `unterminated quoted string` ao rodar `20261211000001_bncc_completa.sql` no SQL Editor (principalmente pelo celular) | A colagem de um arquivo de 268 KB é cortada no meio pelo navegador (perto de 32 mil caracteres): o arquivo do repositório está certo | Rodar, no lugar dele, as 12 partes de `supabase/bncc-em-partes/` (uma colagem por parte, em qualquer ordem, depois de `20261211000000_materias.sql`); o resultado é o mesmo. Pelo computador, ou pelo Supabase CLI, o arquivo inteiro funciona |
 | "O banco de dados precisa ser atualizado: rode …20261211000000_materias.sql" | Colunas `etapa`, `materia`, `materias` ou `habilidades` (ou a tabela `materias`) não existem | Rodar `20261211000000_materias.sql` e depois `20261211000001_bncc_completa.sql` no SQL Editor |

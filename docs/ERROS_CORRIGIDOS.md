@@ -52,6 +52,7 @@ Bug novo com causa "de armadilha" vira uma linha: sintoma, causa e regra.
 | Etapas em paralelo apagariam o trabalho uma da outra | cada gravação leva o `estado` inteiro | gravar só por `naFila` (`criarFila`); etapa nova só entra em `EM_PARALELO` se não depender das outras |
 | Leitor achava um "cartão" falso formado por bolinhas pintadas | quadrados e círculos pintados se parecem | tamanho dos cantos + marca de orientação conferidos; o que está dentro de um cartão lido sai da busca |
 | "1 criadas" | plural fixo | `contagem()` de `texto.js` |
+| Abertura com a tela vazia por ~25 s e depois "Failed to fetch" no login | login salvo + Supabase pausado: `getSession()` tenta renovar várias vezes e o app esperava | `comPrazo` (5 s) em `iniciarSessao`; "Abrindo o Proff…" já no HTML; `ehFalhaDeRede` → `SEM_BANCO` |
 
 ## Armadilhas
 

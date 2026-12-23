@@ -466,6 +466,28 @@ test('celular (390 px): correção, banco e imagem sem rolagem lateral', { skip:
   await p.setViewportSize({ width: 1280, height: 900 });
 });
 
+test('Supabase fora do ar e login salvo: a tela de entrar aparece em segundos e explica o problema', { skip: pular }, async () => {
+  const c = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await novaPagina(c);
+  await c.route(/\/v1\/status/, (r) => r.fulfill({ json: { proff: true, autenticacao: 'supabase', supabase: { url: 'https://x.supabase.co', anonKey: 'k' }, provedores: ['groq'], limiteDiario: 400 } }));
+  // cliente de mentira: a renovação do login salvo nunca responde e entrar dá erro de rede
+  await c.route(/supabase-js/, (r) => r.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: `export const createClient = () => ({ auth: {
+    onAuthStateChange(fn) { window.entrarDepois = () => fn('SIGNED_IN', { access_token: 't', user: { id: 'u', email: 'ana@x.br' } }); },
+    getSession: () => new Promise(() => {}), signOut: async () => {}, signInWithPassword: async () => ({ error: new Error('Failed to fetch') }) } });` }));
+  await p.goto(base);
+  await p.waitForSelector('text=Abrindo o Proff…');
+  await p.waitForSelector('text=Entrar no Proff', { timeout: 8000 });
+  await p.waitForSelector('.login .aviso-atencao:has-text("não respondeu")');
+  await p.getByLabel(/e-mail/i).fill('ana@x.br');
+  await p.locator('input[type=password]').fill('123456');
+  await p.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await p.waitForSelector('.login .erro:has-text("banco de dados do Proff pode estar pausado")');
+  // o banco voltou: entra sozinho, sem recarregar
+  await p.evaluate(() => window.entrarDepois());
+  await p.waitForSelector('.usuario:has-text("ana")', { state: 'attached' });
+  await c.close();
+});
+
 test('nenhum erro de JavaScript em nenhuma página', { skip: pular }, () => {
   assert.deepEqual(errosDaPagina, []);
 });

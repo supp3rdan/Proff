@@ -3,12 +3,16 @@
 
 import { get, post, definirToken, quandoDeslogar } from './api.js?v=__VERSAO__';
 import { el, $, substituir, campo, botao, aviso, janela } from './ui.js?v=__VERSAO__';
-import { criarControleDeErros } from '../core/assincrono.js?v=__VERSAO__';
+import { criarControleDeErros, comPrazo, ehFalhaDeRede } from '../core/assincrono.js?v=__VERSAO__';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const CHAVE_DEMO = 'proff:sessao-demo';
 
-export const sessao = { status: null, usuario: null, supabase: null };
+/** Quanto a abertura do app espera o Supabase renovar o login salvo antes de mostrar a tela de entrar. */
+const PRAZO_DO_LOGIN_SALVO = 5000;
+export const SEM_BANCO = 'O serviço de login não respondeu. Confira sua internet. Se ela estiver normal, o banco de dados do Proff pode estar pausado ou reiniciando: tente de novo em alguns minutos.';
+
+export const sessao = { bancoLento: false, status: null, usuario: null, supabase: null };
 
 function lerDemo() {
   try { return JSON.parse(localStorage.getItem(CHAVE_DEMO)); } catch { return null; }
@@ -16,6 +20,10 @@ function lerDemo() {
 
 /** Descobre o modo do servidor e restaura o login. Resolve true se logado. */
 export async function iniciarSessao(aoMudar) {
+  // a biblioteca de login baixa enquanto o servidor responde (só no site publicado: o demo local não usa)
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const biblioteca = local ? null : import(SUPABASE_JS);
+  biblioteca?.catch(() => {}); // o erro aparece no await abaixo
   sessao.status = await get('status');
   quandoDeslogar(() => sair().then(aoMudar));
 
@@ -28,7 +36,7 @@ export async function iniciarSessao(aoMudar) {
     return Boolean(sessao.usuario);
   }
 
-  const { createClient } = await import(SUPABASE_JS);
+  const { createClient } = await (biblioteca || import(SUPABASE_JS));
   // link de "esqueci minha senha" chega com type=recovery no endereço
   const veioDaRecuperacao = /type=recovery/.test(location.hash + location.search);
   let senhaPedida = false;
@@ -48,10 +56,13 @@ export async function iniciarSessao(aoMudar) {
     aplicarSessao(s);
     if (pronto && antes !== sessao.usuario?.id) aoMudar();
   });
-  const { data } = await sessao.supabase.auth.getSession();
-  aplicarSessao(data.session);
+  // Login salvo e vencido: o supabase-js tenta renovar por ~25 s se o banco não responde. A tela não espera tudo isso:
+  // mostra o login e, se a renovação der certo depois, o onAuthStateChange entra sozinho.
+  const { valor, demorou } = await comPrazo(sessao.supabase.auth.getSession(), PRAZO_DO_LOGIN_SALVO);
   pronto = true;
-  if (veioDaRecuperacao && data.session) pedirSenha();
+  sessao.bancoLento = Boolean(demorou) || ehFalhaDeRede(valor?.error?.message);
+  if (valor) aplicarSessao(valor.data.session);
+  if (veioDaRecuperacao && valor?.data.session) pedirSenha();
   return Boolean(sessao.usuario);
 }
 
@@ -70,6 +81,7 @@ export async function sair() {
 /** Mensagens do Supabase Auth em português. */
 function traduzirErro(erro) {
   const m = String(erro?.message || erro || '');
+  if (ehFalhaDeRede(m)) return new Error(SEM_BANCO);
   const tabela = [
     [/invalid login credentials/i, 'E-mail ou senha incorretos. Se você sempre entrou pelo link, sua conta ainda não tem senha: use "Esqueci / criar senha".'],
     [/email not confirmed/i, 'Seu e-mail ainda não foi confirmado. Abra o link que enviamos (veja também o spam) ou use "Entrar com link por e-mail".'],
@@ -201,6 +213,11 @@ export function telaLogin(alvo, aoEntrar) {
   // veio do botão "Criar conta grátis" da página de apresentação
   if (!demo && new URLSearchParams(location.search).has('criar')) {
     mensagem.textContent = 'Para criar sua conta, digite seu e-mail e uma senha (mínimo 6 caracteres) e clique em "Criar conta".';
+  }
+  if (sessao.bancoLento && !mensagem.textContent) {
+    mensagem.textContent = SEM_BANCO;
+    mensagem.className = 'aviso aviso-atencao';
+    sessao.bancoLento = false; // só na abertura
   }
   email.focus();
 }

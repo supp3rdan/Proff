@@ -34,6 +34,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 16px 48px; }
 .marca { display: flex; align-items: center; gap: 14px; }
 .marca h1 { margin: 0; font-size: 1.6rem; color: var(--azul); }
 .marca p { margin: 0; color: var(--suave); font-size: .95rem; }
+.logo { flex: none; }
 .logo {
   display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px;
   background: var(--azul); color: var(--amarelo); font: 700 30px Georgia, serif;
@@ -450,3 +451,6 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 }
 .modal-corpo h3 { margin: 10px 0 0; }
 .modal-corpo .dica { margin: 0; }
+
+/* enquanto o app carrega ou o login salvo é conferido */
+.abrindo { text-align: center; color: var(--suave); padding: 48px 16px; }

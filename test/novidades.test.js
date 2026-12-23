@@ -247,3 +247,12 @@ test('.pptx: a imagem entra no arquivo com o crédito; se não baixar, avisa e o
   assert.ok(com.imagens.length > sem.imagens.length);
   assert.equal(sem.faltou.length, 1);
 });
+
+test('abertura: o app não fica preso esperando o login salvo, e falha de rede vira mensagem em português', async () => {
+  const { comPrazo, ehFalhaDeRede } = await import('../public/core/assincrono.js');
+  assert.deepEqual(await comPrazo(Promise.resolve(7), 50), { valor: 7 });
+  assert.deepEqual(await comPrazo(new Promise(() => {}), 10), { demorou: true });
+  await assert.rejects(comPrazo(Promise.reject(new Error('x')), 50));
+  for (const m of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed']) assert.ok(ehFalhaDeRede(m), m);
+  assert.ok(!ehFalhaDeRede('Invalid login credentials'));
+});

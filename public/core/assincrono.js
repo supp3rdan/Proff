@@ -65,3 +65,13 @@ export function estagioDaTarefa(tarefa) {
   const atual = etapas.find((e) => e.situacao !== 'pronto' && e.situacao !== 'erro');
   return `${tarefa?.status}:${atual?.id || '-'}:${etapas.filter((e) => e.situacao === 'pronto').length}`;
 }
+
+/** Espera `promessa` por até `ms`: { valor } se respondeu a tempo, { demorou: true } se não (ela continua por trás). */
+export function comPrazo(promessa, ms) {
+  let relogio;
+  const prazo = new Promise((ok) => { relogio = setTimeout(() => ok({ demorou: true }), ms); });
+  return Promise.race([Promise.resolve(promessa).then((valor) => ({ valor })), prazo]).finally(() => clearTimeout(relogio));
+}
+
+/** Falha de rede do navegador (cada um usa um texto diferente, em inglês). */
+export const ehFalhaDeRede = (mensagem) => /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(String(mensagem || ''));
