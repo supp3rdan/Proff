@@ -110,8 +110,11 @@ flowchart LR
 | RN17 | Cada matéria tem regras, roteiro de aula e campos próprios no prompt; a IA não inventa fontes, autores, datas, leis ou citações e marca o que é incerto com `[CONFERIR]` | `public/core/prompt-base.js`, `regras()` em `public/core/prompts.js` |
 | RN18 | Fora da Matemática, slides, avaliação e aula interativa ficam "em preparação" até o validador da matéria existir (409) | `parteDisponivel` (`public/core/catalogo.js`), `POST /v1/aulas/:id/gerar` |
 | RN19 | Toda aula mostra "Conteúdo gerado por IA: revise antes de usar em sala." | `public/js/views/aula.js` |
-| RN20 | A correção em lote só usa questões de múltipla escolha; a habilidade de cada questão só pode ser um código do próprio plano (sem palpite); abaixo de 60% de acerto vira sugestão de reforço | `public/core/correcao.js`, `public/core/gerador.js` |
+| RN20 | A correção automática só usa questões de múltipla escolha; a habilidade de cada questão só pode ser um código do próprio plano ou o código único que a questão tinha no banco (sem palpite); abaixo de 60% de acerto vira sugestão de reforço | `public/core/correcao.js`, `public/core/gerador.js` |
 | RN21 | O limite diário de pedidos à IA (`LIMITE_DIARIO`) vira à meia-noite de Manaus | `lib/db.js` (`diaDeHoje`), migration `20261212000000_uso_diario_manaus.sql` |
+| RN22 | Discursivas e redações: a IA só sugere. A nota entra no desempenho depois que o professor aceita, valendo até 1 acerto. Nível fora da lista fica sem nota; possível zero nunca é aplicado sozinho; o nome do aluno não é enviado à IA | `public/core/discursivas.js`, `sugerirCorrecao` (`public/core/gerador.js`) |
+| RN23 | Imagem no slide: do Wikimedia Commons só com licença livre e autor informado; a enviada exige crédito. O crédito acompanha a imagem na tela e no .pptx | `public/core/imagens.js`, `PATCH /v1/aulas/:id` |
+| RN24 | Aula copiada (comunidade ou duplicada) começa sem correção: dados de alunos não são copiados | `api/r.js` |
 
 ## 4. Especificação dos casos de uso
 
@@ -135,6 +138,12 @@ flowchart LR
 - **Fluxo principal:** 1. Clica em gerar slides. 2. `POST /v1/aulas/:id/gerar` com `tipo: "slides"`. 3. Para cada seção de `public/core/estrutura.js`: material, depois slides. 4. `montar-slides` junta a apresentação. 5. Pré-visualização em miniaturas.
 - **Alternativos/exceções:** sem plano → 409; falha no material de uma seção → os slides daquela seção e a montagem ficam com erro (`dependeDeFalha`); geração repetida → RN05.
 - **Pós-condições:** `estado.materiais`, `estado.secoes`, `estado.slides`.
+
+### UC24 Colocar imagem em um slide
+- **Ator:** Professor.
+- **Fluxo principal:** toca em 🖼️ num slide de conteúdo e busca no Wikimedia Commons ou envia uma imagem do aparelho (reduzida antes, `POST /v1/aulas/:id/imagem`) com o crédito.
+- **Alternativos/exceções:** arquivo que não é JPEG, PNG ou WebP → 400; se a imagem não baixar na exportação, o .pptx sai sem ela e a tela avisa.
+- **Limite conhecido:** excluir a aula não apaga a imagem enviada (cópias da comunidade podem usá-la).
 
 ### UC04 Gerar avaliação com gabarito conferido
 - **Ator:** Professor.
@@ -222,6 +231,7 @@ flowchart LR
 ### UC16 Usar o banco de questões
 - **Ator:** Professor.
 - **Fluxo principal:** listar com filtros de série, matéria, tipo, dificuldade, habilidade BNCC e busca (`GET /v1/questoes`), excluir (`DELETE /v1/questoes/:id`) ou adicionar à prova de uma aula (`POST /v1/aulas/:id/questoes-do-banco`, até 30).
+- **Montar do banco:** na aba Avaliação, o professor marca habilidades, quantidade e dificuldade, vê a prévia, troca ou tira questões e substitui a avaliação (ou acrescenta). O sorteio equilibra as habilidades, ignora repetidas e avisa o que faltou. Não usa IA.
 - **Alternativos/exceções:** nenhuma questão válida → 400.
 - **Pós-condições:** questões copiadas para `estado.prova` com `verificacao.do_banco`; versões A/B apagadas.
 
@@ -234,7 +244,7 @@ flowchart LR
 ### UC18 Processar etapa de tarefa
 - **Ator:** Worker da fila.
 - **Pré-condições:** tarefa `pendente` ou `rodando` com etapa `aguardando`.
-- **Fluxo principal:** 1. Pega a trava (`travar_tarefa`, 240 s). 2. Executa a próxima etapa (`executar` em `lib/tarefas.js`). 3. Salva o resultado em `aulas.estado` ou `sequencias` e a etapa como `pronto`. 4. Chama o worker de novo para a etapa seguinte.
+- **Fluxo principal:** 1. Pega a trava (`travar_tarefa`, 240 s). 2. Executa o próximo lote: uma etapa, ou até `ETAPAS_PARALELAS` etapas independentes ao mesmo tempo (`proximoLote` e `executar` em `lib/tarefas.js`). 3. Salva o resultado em `aulas.estado` ou `sequencias` e a etapa como `pronto`. 4. Chama o worker de novo para a etapa seguinte.
 - **Alternativos/exceções:** trava ocupada → não faz nada; aula excluída → tarefa `erro`; etapa falha → `erro` na etapa e segue para as outras; segredo errado → 401.
 - **Pós-condições:** sem etapas restantes → tarefa `pronta`, ou `erro` com a lista do que falhou.
 
@@ -249,6 +259,18 @@ flowchart LR
 - **Fluxo principal:** na aba "Correção e habilidades", cola uma linha por aluno ("Ana: A C B D", "12 (B): ACBD"). `POST /v1/aulas/:id/correcao` (Zod) lê, corrige pelas versões A/B e salva em `estado.correcao`. A tela mostra média, acerto por habilidade da BNCC (cada questão traz a habilidade do plano que avalia), por questão e por aluno, e sugestões de reforço (habilidade ou questão abaixo de 60%, grupo de reforço, botão "Criar versão de reforço").
 - **Alternativos/exceções:** sem questões de múltipla escolha → 409; nenhuma linha válida → 400; linhas ruins voltam em `erros` e as boas são corrigidas. Nova prova, nova versão B ou edição da prova apagam a correção.
 - **Pós-condições:** o painel da turma (`GET /v1/turmas/:id/painel`) soma as correções por habilidade.
+
+### UC22 Usar o cartão-resposta
+- **Ator:** Professor.
+- **Fluxo principal:** 1. Imprime os cartões (2 por A4, até 30 questões, versão já marcada). 2. Fotografa os cartões preenchidos. 3. O navegador lê as marcas e escreve as linhas na caixa da correção em lote. 4. O professor confere e toca em "Corrigir".
+- **Alternativos/exceções:** marca dupla ou fraca fica em branco (`-`) ou é avisada; cartão de outra avaliação é ignorado; foto sem os quatro cantos pede outra.
+- **Pós-condições:** nenhuma foto é enviada nem guardada.
+
+### UC23 Corrigir discursivas e redações com sugestão da IA
+- **Ator:** Professor.
+- **Fluxo principal:** 1. Escolhe a questão e cola as respostas (`Nome: resposta` ou `# Nome` + texto). 2. Vê quantos pedidos à IA serão usados e confirma. 3. Revisa cada sugestão (critérios, justificativa, trecho e alertas). 4. Aceita, ajusta ou aceita em lote as que não têm alerta.
+- **Alternativos/exceções:** geração em andamento → 409; limite diário no meio → o que falta continua na caixa; questão alterada durante a correção → 409.
+- **Pós-condições:** notas aceitas entram na média, nas habilidades e no painel da turma. "Apagar respostas" remove textos e notas.
 
 ### UC21 Ver os pedidos à IA que restam hoje e tentar de novo
 - **Ator:** Professor.

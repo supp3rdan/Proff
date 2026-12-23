@@ -13,6 +13,10 @@ import { progressoDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
 import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, perdasAoMudarGabarito, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
+import { notasRevisadas } from '../../core/discursivas.js?v=__VERSAO__';
+import { blocoCartao, blocoDiscursivas } from './aula-correcao.js?v=__VERSAO__';
+import { montarDoBanco } from './aula-banco.js?v=__VERSAO__';
+import { escolherImagem } from './aula-imagens.js?v=__VERSAO__';
 import { montarSlide } from '../../slides-render.js?v=__VERSAO__';
 import { exportarPptx } from '../../pptx.js?v=__VERSAO__';
 import { secoesDaMateria } from '../../core/estrutura.js?v=__VERSAO__';
@@ -59,6 +63,12 @@ export async function telaAula(alvo, aulaId, ctx) {
   const entrada = () => ({ etapa: etapa(), serie: String(t.aula.serie), materia: materia(), assunto: t.aula.assunto });
   const disponivel = (aba) => parteDisponivel(materia(), ABAS.find(([id]) => id === aba)?.[2]);
   const ativa = (tipo) => t.tarefas.find((x) => x.tipo === tipo && ['pendente', 'rodando'].includes(x.status));
+
+  // o que as telas auxiliares (correção, banco, imagens) usam desta tela
+  const contexto = {
+    t, estado, materia, aula: () => t.aula, redesenhar: () => desenharAba(),
+    perdasDoGabarito: () => perdasDoGabarito(), confirmarPerdas: (...a) => confirmarPerdas(...a),
+  };
 
   // ---------- estrutura da tela ----------
   const progresso = el('div', { classe: 'progresso-aula' });
@@ -406,16 +416,16 @@ export async function telaAula(alvo, aulaId, ctx) {
     conteudo.append(barraAcoes(
       e.plano && !gerando ? botao(textoGerar, ocupado('Iniciando…', () => gerar('slides', Boolean(deck))), deck ? 'botao' : 'botao botao-primario') : null,
       deck ? botao('▶ Apresentar', apresentar, 'botao botao-primario') : null,
-      deck ? botao('Baixar .pptx', ocupado('Gerando .pptx…', () => exportarPptx(deck, entrada()).catch((erro) => aviso(erro.message, 'erro')))) : null,
+      deck ? botao('Baixar .pptx', ocupado('Gerando .pptx…', () => exportarPptx(deck, entrada(), { aoFaltarImagem: (n) => aviso(`A imagem do slide ${n.join(', ')} não foi baixada e ficou fora do arquivo.`, 'erro') }).catch((erro) => aviso(erro.message, 'erro')))) : null,
     ));
     if (!deck) {
-      conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'Os slides estão sendo gerados, uma parte por vez…' : 'Os slides são criados a partir do plano: introdução, teoria, fórmulas, aplicações e prática.'));
+      conteudo.append(vazio(!e.plano ? 'Gere o plano de aula primeiro.' : gerando ? 'Os slides estão sendo gerados, várias partes ao mesmo tempo…' : 'Os slides são criados a partir do plano: introdução, teoria, fórmulas, aplicações e prática.'));
       return;
     }
     const marcados = deck.slides.filter((s) => s.revisao?.length).length;
     anexar(conteudo,
       marcados ? el('p', { classe: 'aviso aviso-atencao', role: 'status', texto: `A revisão automática marcou ${marcados} slide${marcados > 1 ? 's' : ''} com possível erro de fato, data ou anacronismo. Confira os slides com "⚠ Revisar" e corrija com ✏️ ou 🔄.` }) : null,
-      el('p', { classe: 'dica', texto: 'Na apresentação, use as setas ou os botões para avançar, S para as anotações do professor e F para tela cheia. Use ✏️ para editar e 🔄 para pedir outra versão de um slide.' }),
+      el('p', { classe: 'dica', texto: 'Na apresentação, use as setas ou os botões para avançar, S para as anotações do professor e F para tela cheia. Use ✏️ para editar, 🖼️ para colocar uma imagem e 🔄 para pedir outra versão de um slide.' }),
       el('div', { classe: 'grade-slides' }, deck.slides.map((s, i) => {
         const sec = montarSlide(s, { fragmentos: false });
         sec.querySelector('.notes')?.remove();
@@ -426,6 +436,7 @@ export async function telaAula(alvo, aulaId, ctx) {
             el('div', { classe: 'acoes-slide' }, [
               el('strong', { texto: `${i + 1}` }),
               editavel ? rotular(botao('✏️', () => editarSlide(i), 'botao-icone'), `Editar slide ${i + 1}`) : null,
+              s.tipo === 'conteudo' ? rotular(botao('🖼️', () => imagemDoSlide(i), 'botao-icone'), `${s.imagem ? 'Trocar' : 'Colocar'} imagem no slide ${i + 1}`) : null,
               ['conteudo', 'exemplo', 'exercicio'].includes(s.tipo) ? rotular(botao('🔄', ocupado('⏳', () => refazerSlide(i)), 'botao-icone'), `Refazer slide ${i + 1} com a IA`) : null,
             ]),
             s.revisao?.length ? el('div', { classe: 'revisar-slide', role: 'note' }, [
@@ -485,6 +496,21 @@ export async function telaAula(alvo, aulaId, ctx) {
     });
   }
 
+  function imagemDoSlide(i) {
+    const slide = estado().slides.slides[i];
+    escolherImagem({
+      slide, numero: i + 1, assunto: t.aula.assunto, aulaId: t.aula.id,
+      salvar: async (imagem) => {
+        const deck = structuredClone(estado().slides);
+        if (imagem) deck.slides[i].imagem = imagem;
+        else delete deck.slides[i].imagem;
+        t.aula = (await patch(`aulas/${t.aula.id}`, { slides: deck })).aula;
+        desenharAba();
+        if (imagem && !t.aula.estado.slides.slides[i].imagem) throw new Error('Esta imagem não pôde ser usada. Escolha outra.');
+      },
+    });
+  }
+
   async function refazerSlide(i) {
     const pedido = await perguntar(`Refazer o slide ${i + 1}`, 'O que mudar? (opcional)', { placeholder: 'Ex.: usar um exemplo com dinheiro; deixar mais simples', textoOk: 'Refazer' });
     if (pedido === null) return;
@@ -513,7 +539,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     const iniciada = Object.keys(e.questoes || {}).length > 0;
     conteudo.append(barraAcoes(
       e.plano && !gerando ? botao(prova ? 'Gerar outra avaliação' : iniciada ? 'Continuar a avaliação' : 'Gerar avaliação', ocupado('Iniciando…', () => gerar('prova', Boolean(prova))), prova ? 'botao' : 'botao botao-primario') : null,
-      e.plano ? botao('➕ Do banco de questões', ocupado('Abrindo…', adicionarDoBanco)) : null,
+      e.plano && !gerando ? botao('🧩 Montar do banco', ocupado('Abrindo…', () => montarDoBanco(contexto))) : null,
+      e.plano && !gerando ? botao('➕ Do banco de questões', ocupado('Abrindo…', adicionarDoBanco)) : null,
       prova ? botao('🔀 Versões A e B', ocupado('Criando…', criarVersoes)) : null,
       prova ? botao('Imprimir para os alunos', () => imprimir('prova')) : null,
       prova ? botaoCabecalho() : null,
@@ -722,8 +749,14 @@ export async function telaAula(alvo, aulaId, ctx) {
     const e = estado();
     const prova = e.prova;
     const multiplas = prova?.questoes?.filter((q) => q.tipo === 'multipla') || [];
-    if (!multiplas.length) return conteudo.append(vazio('Gere a avaliação (com questões de múltipla escolha) para corrigir as respostas da turma aqui.'));
-    const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+    if (!prova) return conteudo.append(vazio('Gere ou monte a avaliação para corrigir as respostas da turma aqui.'));
+    if (multiplas.length) blocoMultipla(multiplas);
+    anexar(conteudo, blocoDiscursivas(contexto));
+    painelDaCorrecao();
+  }
+
+  function blocoMultipla(multiplas) {
+    const e = estado();
     const exemplo = `Ana: ${multiplas.map(() => 'A').join(' ')}${e.versoes ? `\n12 (B): ${multiplas.map(() => 'C').join('')}` : ''}`;
     const caixa = el('textarea', { rows: '8', placeholder: exemplo, 'aria-describedby': 'ajuda-correcao' });
     // com linhas erradas na última tentativa, a caixa mantém o texto colado (o professor corrige ali mesmo)
@@ -750,15 +783,24 @@ export async function telaAula(alvo, aulaId, ctx) {
       errosDaTentativa,
       barraAcoes(
         botao('Corrigir', () => corrigir(caixa.value), 'botao botao-primario'),
-        e.correcao ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção desta avaliação?', 'Apagar')) corrigir(''); }) : null,
+        e.correcao?.alunos?.length ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção da múltipla escolha desta avaliação?', 'Apagar')) corrigir(''); }) : null,
       ),
+      blocoCartao(contexto, caixa),
     );
-    if (!e.correcao?.alunos?.length) return;
+  }
+
+  function painelDaCorrecao() {
+    const e = estado();
+    const { prova } = e;
+    if (!e.correcao?.alunos?.length && !notasRevisadas(e.correcao).length) return;
+    const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+    const decimal = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
     // recalcula a partir das respostas salvas (o gabarito pode ter sido editado depois)
-    const r = resumoDaCorrecao(corrigirLote(e.correcao.alunos, prova, e.versoes), prova, e.plano);
+    const r = resumoDaCorrecao(corrigirLote(e.correcao.alunos || [], prova, e.versoes), prova, e.plano, e.correcao);
     const barra = (p) => el('span', { classe: 'barra-acerto', role: 'img', 'aria-label': `${pct(p)} de acerto` }, el('span', { style: `width:${Math.round((p || 0) * 100)}%`, classe: p != null && p < CORTE_REFORCO ? 'abaixo' : '' }));
     anexar(conteudo, // anexar(): a ação de reforço é opcional (append(null) escreveria "null")
+      el('h2', { texto: 'Desempenho da turma' }),
       el('div', { classe: 'numeros' }, [
         el('div', { classe: 'numero' }, [el('strong', { texto: String(r.alunos.length) }), el('span', { texto: `${plural(r.alunos.length, 'aluno corrigido', 'alunos corrigidos')}` })]),
         el('div', { classe: 'numero' }, [el('strong', { texto: pct(r.media) }), el('span', { texto: 'média de acertos' })]),
@@ -790,17 +832,17 @@ export async function telaAula(alvo, aulaId, ctx) {
       el('h3', { texto: 'Por questão' }),
       el('table', { classe: 'tabela' }, [
         el('thead', {}, el('tr', {}, ['Questão', 'Habilidade', 'Acerto'].map((x) => el('th', { texto: x })))),
-        el('tbody', {}, r.porQuestao.map((q) => el('tr', {}, [el('td', { texto: String(q.numero) }), el('td', { texto: q.habilidade || '—' }), el('td', { texto: pct(q.percentual) })]))),
+        el('tbody', {}, r.porQuestao.map((q) => el('tr', {}, [el('td', { texto: `${q.numero}${q.discursiva ? ' (discursiva)' : ''}` }), el('td', { texto: q.habilidade || '—' }), el('td', { texto: pct(q.percentual) })]))),
       ]),
       el('h3', { texto: 'Por aluno' }),
       el('table', { classe: 'tabela' }, [
         el('thead', {}, el('tr', {}, ['Aluno', 'Versão', 'Acertos', 'Nota (0 a 10)'].map((x) => el('th', { texto: x })))),
         el('tbody', {}, r.alunos.map((a) => el('tr', {}, [
-          el('td', { texto: a.nome }), el('td', { texto: a.versao }), el('td', { texto: `${a.acertos} de ${a.total}` }),
+          el('td', { texto: a.nome }), el('td', { texto: a.versao }), el('td', { texto: `${decimal(a.acertos)} de ${a.total}` }),
           el('td', { texto: (a.percentual * 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }),
         ]))),
       ]),
-      el('p', { classe: 'dica', texto: 'Só as questões de múltipla escolha entram na correção automática. As discursivas continuam com você.' }),
+      el('p', { classe: 'dica', texto: 'Cada discursiva com nota aceita vale até 1 acerto. As que faltam revisar não entram na conta. Para juntar as notas do mesmo aluno, use o mesmo nome ou número nas duas partes.' }),
     );
   }
 

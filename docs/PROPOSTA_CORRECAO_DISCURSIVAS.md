@@ -1,6 +1,8 @@
 # Proposta: correção de discursivas e redações com sugestão da IA
 
-**Status: desenho para aprovação. Nada disto está implementado.**
+**Status: implementado para texto colado (discursivas e redação). Falta a foto da resposta (fase 3).**
+
+Diferenças em relação ao desenho: a correção não usa a fila (o navegador envia lotes de 10 respostas, ou uma redação por vez, sem mudança no banco) e não há sublimite próprio: a tela mostra quantos pedidos vai usar antes de começar.
 
 ## Princípios
 - A IA **sugere**; a nota é do professor. Cada sugestão aparece como "Sugestão da IA", com justificativa e trecho da resposta. Só entra no painel depois de "Aceitar" ou "Ajustar".

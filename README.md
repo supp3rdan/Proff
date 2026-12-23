@@ -24,6 +24,13 @@ Preparar uma aula completa (plano, slides, prova com gabarito e atividade para o
 
 Principais funções: biblioteca de aulas com turma e bimestre · editor com "refazer slide" e "trocar questão" · exportação para PowerPoint · provas A e B · banco de questões · planejamento do bimestre com BNCC, objetivos e conteúdos, baixado em Word (.docx) · versões de reforço, avançado e inclusão (DUA) · link, QR Code, Google Classroom e WhatsApp · painel de desempenho por turma · comunidade de professores.
 
+## Correção e avaliação
+
+- **Discursivas e redações:** cole as respostas; a IA sugere a nota com justificativa e o professor aceita ou ajusta. Redação pela rubrica do ENEM.
+- **Cartão-resposta:** imprima, aplique e fotografe. A leitura acontece no próprio aparelho, sem enviar a foto.
+- **Avaliação do banco:** monte por habilidade, quantidade e dificuldade com questões que você já tem.
+- **Imagens nos slides:** do Wikimedia Commons, com autor e licença, ou suas.
+
 ## Matérias
 
 | Etapa | Matérias |
@@ -79,6 +86,7 @@ cp .env.example .env
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | IA (basta uma) |
 | `WORKER_SECRET` | Protege as chamadas internas da fila e do SymPy |
 | `APP_URL` | Endereço de produção usado pela fila |
+| `ETAPAS_PARALELAS` | Partes da aula geradas ao mesmo tempo, de 1 a 5 (padrão 3) |
 | `LIMITE_DIARIO` | Pedidos à IA por professor por dia (padrão 400) |
 
 Lista completa, exemplos seguros e variáveis de desenvolvimento: [docs/OPERACAO_E_DEPLOY.md](docs/OPERACAO_E_DEPLOY.md#2-variáveis-de-ambiente).
@@ -135,6 +143,7 @@ test/                    testes de unidade, integração e SymPy
 - Conteúdo gerado por IA: revise antes de usar em sala. A conferência do gabarito reduz, mas não elimina, erros.
 - As habilidades da BNCC usam o texto oficial do documento do MEC (http://basenacionalcomum.mec.gov.br/), extraído por `scripts/bncc-extrair.py`.
 - As 14 matérias (Fundamental 2 e Ensino Médio) geram plano, slides, avaliação com gabarito conferido e aula interativa. Na Redação, o gabarito é a rubrica do ENEM.
+- As notas de discursivas e redações são sugestões da IA: o professor decide. Os nomes não são enviados à IA, mas o texto do aluno é.
 - Fórmulas, PowerPoint e QR Code dependem de bibliotecas da CDN jsDelivr; sem acesso a ela, esses recursos não carregam.
 
 ## Licença

@@ -7,6 +7,8 @@
 //   Bruno; B; A-CD          ("-" ou "." = em branco)
 // Use o primeiro nome ou o número de chamada: nada de dados sensíveis.
 
+import { notasRevisadas, chaveDoNome } from './discursivas.js?v=__VERSAO__';
+
 export const LIMITE_ALUNOS = 80;
 export const CORTE_REFORCO = 0.6;
 const LETRAS = 'ABCDE';
@@ -16,7 +18,8 @@ const LETRAS = 'ABCDE';
  * correção em lote. Devolve a lista em português para o aviso ao professor (vazia = nada a perder).
  */
 export function perdasAoMudarGabarito(estado = {}) {
-  return [estado.versoes && 'as versões A e B', estado.correcao?.alunos?.length && 'a correção em lote'].filter(Boolean);
+  return [estado.versoes && 'as versões A e B', estado.correcao?.alunos?.length && 'a correção em lote',
+    Object.values(estado.correcao?.discursivas || {}).some((l) => l.length) && 'a correção das discursivas'].filter(Boolean);
 }
 
 /** As respostas salvas de volta no formato de colar ("Ana (B): A - C"), para o professor editar. */
@@ -90,21 +93,35 @@ export function corrigirLote(alunos, prova, versoes) {
  */
 export function habilidadeDaQuestao(q, plano) {
   const codigos = (plano?.habilidades_bncc || []).map((h) => h.codigo);
-  if (q.habilidade && codigos.includes(q.habilidade)) return q.habilidade;
+  if (q.habilidade && (codigos.includes(q.habilidade) || q.habilidade_do_banco)) return q.habilidade; // do banco: código oficial, de outra aula
   return codigos.length === 1 ? codigos[0] : null;
 }
 
 const SEM_HABILIDADE = 'Sem habilidade indicada';
 
-/** Painel da correção: média, questões, habilidades, alunos e sugestões de reforço. */
-export function resumoDaCorrecao(corrigidos, prova, plano) {
+/**
+ * Painel da correção: média, questões, habilidades, alunos e sugestões de reforço.
+ * `correcao` (opcional) traz as discursivas: só as notas revisadas pelo professor entram, valendo de 0 a 1 cada.
+ */
+export function resumoDaCorrecao(corrigidos, prova, plano, correcao = null) {
+  const notas = notasRevisadas(correcao).filter((n) => prova.questoes.some((q) => q.numero === n.numero && q.tipo === 'discursiva'));
   const multiplas = prova.questoes.filter((q) => q.tipo === 'multipla');
-  const descricao = Object.fromEntries((plano?.habilidades_bncc || []).map((h) => [h.codigo, h.descricao]));
+  const descricao = Object.fromEntries([
+    ...prova.questoes.filter((q) => q.habilidade_do_banco).map((q) => [q.habilidade, q.habilidade_texto]),
+    ...(plano?.habilidades_bncc || []).map((h) => [h.codigo, h.descricao]),
+  ]);
   const porQuestao = multiplas.map((q) => {
     const respostas = corrigidos.map((a) => a.porQuestao[q.numero]).filter((v) => v !== undefined);
     const certas = respostas.filter((v) => v === true).length;
     return { numero: q.numero, habilidade: habilidadeDaQuestao(q, plano), acertos: certas, total: respostas.length, percentual: respostas.length ? certas / respostas.length : null };
   });
+  for (const q of prova.questoes.filter((x) => x.tipo === 'discursiva')) {
+    const dela = notas.filter((n) => n.numero === q.numero);
+    if (!dela.length) continue;
+    const soma = dela.reduce((s, n) => s + n.nota, 0);
+    porQuestao.push({ numero: q.numero, habilidade: habilidadeDaQuestao(q, plano), discursiva: true, acertos: soma, total: dela.length, percentual: soma / dela.length });
+  }
+  porQuestao.sort((a, b) => a.numero - b.numero);
   const grupos = new Map();
   for (const q of porQuestao) {
     const chave = q.habilidade || SEM_HABILIDADE;
@@ -115,7 +132,14 @@ export function resumoDaCorrecao(corrigidos, prova, plano) {
     grupos.set(chave, g);
   }
   const porHabilidade = [...grupos.values()].map((g) => ({ ...g, percentual: g.total ? g.acertos / g.total : null }));
-  const alunos = corrigidos.map((a) => ({ nome: a.nome, versao: a.versao, acertos: a.acertos, total: a.total, percentual: a.total ? a.acertos / a.total : 0 }));
+  // cada discursiva revisada soma até 1 ponto; aluno que só tem discursiva também aparece
+  const porAluno = new Map(corrigidos.map((a) => [chaveDoNome(a.nome), { nome: a.nome, versao: a.versao, acertos: a.acertos, total: a.total }]));
+  for (const n of notas) {
+    const chave = chaveDoNome(n.nome);
+    const a = porAluno.get(chave) || { nome: n.nome, versao: '—', acertos: 0, total: 0 };
+    porAluno.set(chave, { ...a, acertos: a.acertos + n.nota, total: a.total + 1 });
+  }
+  const alunos = [...porAluno.values()].map((a) => ({ ...a, acertos: Math.round(a.acertos * 100) / 100, percentual: a.total ? a.acertos / a.total : 0 }));
   const media = alunos.length ? alunos.reduce((s, a) => s + a.percentual, 0) / alunos.length : null;
 
   const fracas = porHabilidade.filter((h) => h.percentual != null && h.percentual < CORTE_REFORCO);
@@ -139,8 +163,8 @@ export function habilidadesDaTurma(aulas) {
   const total = new Map();
   for (const a of aulas) {
     const c = a.estado?.correcao;
-    if (!c?.alunos?.length || !a.estado?.prova) continue;
-    const r = resumoDaCorrecao(c.alunos, a.estado.prova, a.estado.plano);
+    if (!a.estado?.prova || !(c?.alunos?.length || notasRevisadas(c).length)) continue;
+    const r = resumoDaCorrecao(c.alunos || [], a.estado.prova, a.estado.plano, c);
     for (const h of r.porHabilidade.filter((x) => x.codigo)) {
       const g = total.get(h.codigo) || { codigo: h.codigo, descricao: h.descricao, acertos: 0, total: 0, aulas: 0 };
       g.acertos += h.acertos;

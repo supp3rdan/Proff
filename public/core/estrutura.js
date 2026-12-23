@@ -412,7 +412,8 @@ export function normalizarSlidesDaSecao(secaoId, slides) {
     .filter((s) => s && typeof s === 'object' && s.titulo)
     .map((s) => {
       const tipo = TIPO_PERMITIDO[secaoId].includes(s.tipo) ? s.tipo : TIPO_PERMITIDO[secaoId][0];
-      const limpo = { ...s, tipo, secao: secaoId };
+      const { imagem, ...resto } = s; // imagem só entra pelo professor (com crédito conferido), nunca pela IA
+      const limpo = { ...resto, tipo, secao: secaoId };
       if (Array.isArray(limpo.topicos)) limpo.topicos = limpo.topicos.slice(0, 4);
       if (secaoId === 'introducao' || secaoId === 'teoria') delete limpo.formula; // teoria sem fórmulas
       if (tipo === 'exercicio' && !limpo.enunciado) limpo.enunciado = (limpo.topicos || []).join(' ');

@@ -6,6 +6,7 @@
 
 import { latexParaTexto, segmentar, soMatematica, formulaParaImagem } from './pptx-matematica.js?v=__VERSAO__';
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
+import { creditoDaImagem } from './core/imagens.js?v=__VERSAO__';
 import { rotuloSerie, nomeMateria, etapaDaSerie, ehMatematica, rotuloDaCapa, MATERIA_PADRAO } from './core/catalogo.js?v=__VERSAO__';
 
 /** "História · 7º ano" (aulas antigas: Matemática). */
@@ -107,9 +108,9 @@ function titulo(pptx, slide, texto, { comEtiqueta = false, cor = C.azul } = {}) 
   return y + 1.25;
 }
 
-async function caixaFormula(pptx, slide, latex, { y, h = 1.5 }) {
-  const w = Math.min(9.5, LARGURA);
-  const x = M + (LARGURA - w) / 2;
+async function caixaFormula(pptx, slide, latex, { y, h = 1.5, largura = LARGURA }) {
+  const w = Math.min(9.5, largura);
+  const x = M + (largura - w) / 2;
   slide.addShape(pptx.ShapeType.roundRect, {
     x, y, w, h, fill: { color: C.azulClaro }, line: { color: C.azulClaro }, rectRadius: 0.15,
   });
@@ -182,12 +183,49 @@ function slideCapa(pptx, deck, s, entrada) {
   if (s.notas) slide.addNotes(latexParaTexto(s.notas));
 }
 
+/** Baixa a imagem para dentro do .pptx (o arquivo abre sem internet). null se não der. */
+async function baixarImagem(url) {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(20000), referrerPolicy: 'no-referrer' });
+    if (!r.ok) return null;
+    const blob = await r.blob();
+    const bitmap = await createImageBitmap(blob);
+    // sempre JPEG/PNG: o PowerPoint antigo não abre WebP
+    const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    return { data: canvas.toDataURL(blob.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88), largura: bitmap.width, altura: bitmap.height };
+  } catch {
+    return null;
+  }
+}
+
+/** Imagem à direita, sem distorcer, com o crédito embaixo. Devolve a largura que sobra para o texto. */
+function imagemAoLado(slide, img, dados, y) {
+  const w = 4.4;
+  const x = M + LARGURA - w;
+  const maxH = H - 1.35 - y;
+  const k = Math.min(w / dados.largura, maxH / dados.altura);
+  const lw = dados.largura * k;
+  const lh = dados.altura * k;
+  slide.addImage({ data: dados.data, x: x + (w - lw) / 2, y, w: lw, h: lh, altText: img.alt });
+  const credito = creditoDaImagem(img);
+  if (credito) {
+    slide.addText([{ text: credito, options: img.pagina ? { hyperlink: { url: img.pagina } } : {} }], {
+      x, y: y + lh + 0.05, w, h: 0.4, fontFace: F.texto, fontSize: 9, color: C.suave, align: 'center', valign: 'top', margin: 0, fit: 'shrink',
+    });
+  }
+  return LARGURA - w - 0.35;
+}
+
 async function slideConteudo(pptx, s, ctx) {
   const slide = pptx.addSlide();
   moldura(pptx, slide, ctx);
   const secao = s.secaoTitulo ? { titulo: s.secaoTitulo } : SECOES.find((x) => x.id === s.secao);
   if (secao) etiqueta(pptx, slide, secao.titulo, C.azulMedio);
   let y = titulo(pptx, slide, s.titulo, { comEtiqueta: Boolean(secao) });
+  const foto = s.imagem ? await ctx.baixarImagem(s.imagem.url) : null;
+  if (s.imagem && !foto) ctx.semImagem.push(ctx.indice);
+  const largura = foto ? imagemAoLado(slide, s.imagem, foto, y) : LARGURA;
 
   // reserva espaço embaixo para a fórmula e/ou a ideia-chave
   const H_FORMULA = 1.55;
@@ -200,31 +238,31 @@ async function slideConteudo(pptx, s, ctx) {
 
   const topicos = s.topicos || [];
   const altura = topicos.length ? Math.min(1.15, (fim - y) / topicos.length) : 0;
-  const tamanho = Math.min(...topicos.map((t) => fonte(t, topicos.length <= 3 ? 30 : 26)), altura < 0.75 ? 22 : 30);
+  const tamanho = Math.min(...topicos.map((t) => fonte(t, (topicos.length <= 3 ? 30 : 26) - (foto ? 6 : 0))), altura < 0.75 ? 22 : 30);
 
   for (const t of topicos) {
     slide.addShape(pptx.ShapeType.rect, {
       x: M + 0.05, y: y + altura / 2 - 0.07, w: 0.14, h: 0.14, fill: { color: C.laranja }, line: { color: C.laranja },
     });
-    await linha(slide, t, { x: M + 0.4, y, w: LARGURA - 0.4, h: altura, tamanho });
+    await linha(slide, t, { x: M + 0.4, y, w: largura - 0.4, h: altura, tamanho });
     y += altura;
   }
-  if (s.destaque) caixaDestaque(pptx, slide, s.destaque, { y: yDestaque, h: H_DESTAQUE });
-  if (s.formula) await caixaFormula(pptx, slide, s.formula, { y: yFormula, h: H_FORMULA });
+  if (s.destaque) caixaDestaque(pptx, slide, s.destaque, { y: yDestaque, h: H_DESTAQUE, largura });
+  if (s.formula) await caixaFormula(pptx, slide, s.formula, { y: yFormula, h: H_FORMULA, largura });
   if (s.notas) slide.addNotes(latexParaTexto(s.notas));
 }
 
 /** Ideia-chave da teoria: caixa laranja-clara com rótulo. */
-function caixaDestaque(pptx, slide, texto, { y, h }) {
+function caixaDestaque(pptx, slide, texto, { y, h, largura = LARGURA }) {
   slide.addShape(pptx.ShapeType.roundRect, {
-    x: M, y, w: LARGURA, h, fill: { color: C.laranjaClaro }, line: { color: C.laranjaClaro }, rectRadius: 0.12,
+    x: M, y, w: largura, h, fill: { color: C.laranjaClaro }, line: { color: C.laranjaClaro }, rectRadius: 0.12,
   });
   slide.addShape(pptx.ShapeType.rect, { x: M, y: y + 0.15, w: 0.08, h: h - 0.3, fill: { color: C.laranja }, line: { color: C.laranja } });
   slide.addText('IDEIA-CHAVE', {
     x: M + 0.35, y: y + 0.1, w: 4, h: 0.3, fontFace: F.texto, fontSize: 11, bold: true, color: C.laranja, charSpacing: 2, margin: 0,
   });
   slide.addText(runs(texto, { bold: true, color: C.texto }), {
-    x: M + 0.35, y: y + 0.38, w: LARGURA - 0.7, h: h - 0.48, fontSize: fonte(texto, 22), valign: 'middle', margin: 0, fit: 'shrink',
+    x: M + 0.35, y: y + 0.38, w: largura - 0.7, h: h - 0.48, fontSize: fonte(texto, largura < LARGURA ? 19 : 22), valign: 'middle', margin: 0, fit: 'shrink',
   });
 }
 
@@ -357,7 +395,7 @@ async function slideResumo(pptx, s, ctx) {
  * Gera e baixa o .pptx. `opcoes` existe para os testes (Node): `Biblioteca` = o PptxGenJS do npm e `salvar` = função que
  * recebe (pptx, nomeDoArquivo) no lugar do download. No navegador, nada muda: usa window.PptxGenJS e baixa o arquivo.
  */
-export async function exportarPptx(deck, entrada, { Biblioteca = globalThis.window?.PptxGenJS, salvar = (p, nome) => p.writeFile({ fileName: nome }) } = {}) {
+export async function exportarPptx(deck, entrada, { Biblioteca = globalThis.window?.PptxGenJS, salvar = (p, nome) => p.writeFile({ fileName: nome }), buscarImagem = baixarImagem, aoFaltarImagem = null } = {}) {
   if (!Biblioteca) throw new Error('biblioteca pptxgenjs não carregou (verifique a internet).');
   const pptx = new Biblioteca();
   pptx.layout = 'LAYOUT_WIDE';
@@ -369,7 +407,8 @@ export async function exportarPptx(deck, entrada, { Biblioteca = globalThis.wind
   const slides = deck.slides || [];
   const total = slides.reduce((n, s) => n + (s.tipo === 'exercicio' ? 2 : 1), 0);
   let indice = 0;
-  const ctx = () => ({ indice: ++indice, total, entrada });
+  const semImagem = [];
+  const ctx = () => ({ indice: ++indice, total, entrada, baixarImagem: buscarImagem, semImagem });
 
   for (const s of slides) {
     switch (s.tipo) {
@@ -395,6 +434,7 @@ export async function exportarPptx(deck, entrada, { Biblioteca = globalThis.wind
     }
   }
 
+  if (semImagem.length) aoFaltarImagem?.(semImagem);
   const nome = `Proff - ${entrada.assunto} - ${rotuloSerie(entrada.serie)}`.replace(/[\\/:*?"<>|]/g, '');
   return salvar(pptx, `${nome}.pptx`);
 }

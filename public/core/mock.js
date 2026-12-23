@@ -320,6 +320,22 @@ export function respostaSimulada(tarefa, usuario) {
   const texto = String(usuario);
   if (tarefa === 'planejamento-anual') return JSON.stringify(planejamentoAnualGenerico(texto));
   // revisão factual simulada: aponta o erro clássico "população cresce no século XIV" (havia queda, com a Peste Negra)
+  if (tarefa === 'corrigir-discursivas') {
+    // simulado: resposta com menos de 20 caracteres "atende em parte"; o trecho é o começo da resposta
+    const respostas = JSON.parse(texto.match(/Respostas dos alunos: (\[.*\])/)?.[1] || '[]');
+    const ids = [...texto.matchAll(/^- "(\w+)":/gm)].map((m) => m[1]);
+    return JSON.stringify({ correcoes: respostas.map((r) => ({
+      id: r.id,
+      criterios: ids.map((id, i) => ({ id, nivel: r.texto.length < 20 && i > 0 ? 0.5 : 1, justificativa: 'Exemplo de justificativa (IA simulada).', trecho: r.texto.slice(0, 40) })),
+    })) });
+  }
+  if (tarefa === 'corrigir-redacao') {
+    const segunda = /Segunda opinião/.test(texto);
+    return JSON.stringify({
+      competencias: [160, 120, 120, 160, segunda ? 200 : 120].map((nivel, i) => ({ numero: i + 1, nivel, justificativa: 'Exemplo de justificativa (IA simulada).', trecho: '' })),
+      possivel_zero: '',
+    });
+  }
   if (tarefa === 'revisao-factual') {
     const slides = JSON.parse(texto.match(/Slides: (\[[\s\S]*?\])\n/)?.[1] || '[]');
     const achados = slides.filter((s) => /s[eé]culo XIV/i.test(s.texto) && /popula[cç][aã]o (?:cresce|aumenta)/i.test(s.texto))

@@ -17,17 +17,20 @@ import {
   promptRevisaoFactual,
   promptRegerarSlide,
   promptRegerarQuestao,
+  promptCorrigirDiscursivas,
+  promptCorrigirRedacao,
 } from './prompts.js?v=__VERSAO__';
 import { validarArtigoSecao, validarVisualizacoes, validarJogos } from './interativa.js?v=__VERSAO__';
 import { SECOES, normalizarSlidesDaSecao } from './estrutura.js?v=__VERSAO__';
 import {
   compararGrandezas, validarQuestoesDaMateria, nomeDoValidador, garantirSegurancaNosSlides, garantirSegurancaNoPlano,
   marcarDatasNosSlides, avisosDoPlano, marcarEquacoesNosSlides, prepararRedacao, NATUREZA,
-  validarRevisaoFactual, marcarRevisaoNosSlides,
+  validarRevisaoFactual, marcarRevisaoNosSlides, RUBRICA_ENEM, NOTAS_ENEM,
 } from './validadores.js?v=__VERSAO__';
 import {
   IDS_ETAPAS, etapaDaSerie, etapaPorId, materiaPorId, materiaNaEtapa, nomeMateria, MATERIA_PADRAO,
 } from './catalogo.js?v=__VERSAO__';
+import { criteriosDaQuestao, validarSugestaoDiscursiva, validarSugestaoRedacao } from './discursivas.js?v=__VERSAO__';
 import { habilidadesDe, relevantes, competenciaEspecifica } from './bncc.js?v=__VERSAO__';
 
 export { montarApresentacao } from './estrutura.js?v=__VERSAO__';
@@ -500,6 +503,7 @@ export async function regerarSlide(llm, entrada, slide, material, pedido) {
   let [novo] = normalizarSlidesDaSecao(slide.secao, [{ ...dados.slide, tipo: slide.tipo }]);
   if (!novo) throw new Error('A IA não devolveu um slide válido.');
   if (NATUREZA.includes(materiaDe(entrada))) [novo] = garantirSegurancaNosSlides([novo]);
+  if (slide.imagem && novo.tipo === 'conteudo') novo.imagem = slide.imagem; // refazer o texto não tira a imagem escolhida
   return { slide: novo, provedor };
 }
 
@@ -526,4 +530,42 @@ export async function regerarQuestao(llm, entrada, questao, pedido) {
     },
     provedor,
   };
+}
+
+// ---------- correção de discursivas e redações ----------
+
+/**
+ * Sugere notas para um lote de respostas da mesma questão (redação: uma por vez). O nome do aluno NÃO vai para a IA.
+ * @param {{ nome: string, texto: string }[]} respostas
+ * @returns {{ corrigidas: object[], provedor: string }}
+ */
+export async function sugerirCorrecao(llm, entrada, questao, respostas, { segunda = false } = {}) {
+  const materia = materiaDe(entrada);
+  const pronta = (r, sugestao) => ({ nome: r.nome, texto: r.texto, sugestao, nota_final: null, revisada: false });
+  if (questao.proposta) {
+    const corrigidas = [];
+    let provedor = '';
+    for (const r of respostas) {
+      const pedido = { ...promptCorrigirRedacao(entrada, questao, RUBRICA_ENEM, NOTAS_ENEM, r.texto), tarefa: 'corrigir-redacao', perfil: 'texto', temperatura: 0 };
+      const um = await llm.gerarJSON(pedido);
+      provedor = um.provedor;
+      let outra = null;
+      let falhou = false;
+      if (segunda) {
+        try {
+          outra = (await llm.gerarJSON({ ...pedido, usuario: `${pedido.usuario}\n\n(Segunda opinião independente.)`, comecarPor: 1 })).dados;
+        } catch { falhou = true; }
+      }
+      const sugestao = validarSugestaoRedacao(um.dados, r, outra);
+      if (falhou) Object.assign(sugestao, { situacao: 'revisar', alertas: [...sugestao.alertas, 'A segunda opinião não respondeu: há só uma avaliação.'] });
+      corrigidas.push(pronta(r, sugestao));
+    }
+    return { corrigidas, provedor };
+  }
+  const { dados, provedor } = await llm.gerarJSON({
+    ...promptCorrigirDiscursivas(entrada, questao, criteriosDaQuestao(materia), respostas.map((r, i) => ({ id: `r${i + 1}`, texto: r.texto }))),
+    tarefa: 'corrigir-discursivas', perfil: perfilDaMateria(entrada), temperatura: 0,
+  });
+  const porId = new Map((Array.isArray(dados.correcoes) ? dados.correcoes : []).map((c) => [String(c?.id), c]));
+  return { corrigidas: respostas.map((r, i) => pronta(r, validarSugestaoDiscursiva(porId.get(`r${i + 1}`), { texto: r.texto, questao, materia }))), provedor };
 }

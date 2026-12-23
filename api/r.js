@@ -10,12 +10,18 @@ import { enviarJSON, enviarHTML, lerCorpo, tokenDaRequisicao } from '../lib/http
 import { clienteServidor, provedoresConfigurados, ErroLimite } from '../lib/ia.js';
 import { iniciarTarefa, processar, retomarSeParada } from '../lib/tarefas.js';
 import { resumirResultados } from '../lib/resultados.js';
-import { ErroEntrada, regerarSlide, regerarQuestao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada, conferirBncc, LIMITES } from '../public/core/gerador.js';
+import { ErroEntrada, regerarSlide, regerarQuestao, sugerirCorrecao, NIVEIS_VALIDOS, entradaDaAula, validarEntrada, conferirBncc, LIMITES } from '../public/core/gerador.js';
 import { lerRespostasEmLote, corrigirLote, resumoDaCorrecao, habilidadesDaTurma } from '../public/core/correcao.js';
-import { validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao } from '../lib/validacao.js';
-import { validarQuestoesDaMateria } from '../public/core/validadores.js';
+import { juntarRespostas, chaveDoNome } from '../public/core/discursivas.js';
+import { questaoDoBanco } from '../public/core/banco.js';
+import { limparImagem, tipoDaImagem, LIMITE_IMAGEM } from '../public/core/imagens.js';
+import {
+  validarNovaAula, validarNovaTurma, validarNovaSequencia, validarConsultaBncc, validarCorrecao,
+  validarPedidoDiscursivas, validarNotasDiscursivas, validarNumeroDaQuestao, validarQuestoesDoBanco, validarEnvioDeImagem,
+} from '../lib/validacao.js';
+import { validarQuestoesDaMateria, prepararRedacao } from '../public/core/validadores.js';
 import { IDS_MATERIAS, MATERIA_PADRAO, TODAS_AS_SERIES, parteDisponivel, nomeMateria, etapaDaSerie } from '../public/core/catalogo.js';
-import { habilidadesDe, textoCurto, relacaoDoAssunto, avisarAssuntoForaDaSerie, FONTE_BNCC } from '../public/core/bncc.js';
+import { habilidadesDe, habilidadePorCodigo, textoCurto, relacaoDoAssunto, avisarAssuntoForaDaSerie, FONTE_BNCC } from '../public/core/bncc.js';
 import { ErroLLM } from '../public/core/llm.js';
 import { dadosDaPagina } from '../public/core/interativa.js';
 import { criarVersoes } from '../public/core/versoes.js';
@@ -235,7 +241,7 @@ rota('PATCH', 'aulas/:id', async ({ usuario, params, corpo }) => {
   for (const parte of ['plano', 'slides', 'prova']) {
     if (!(parte in corpo)) continue;
     if (!corpo[parte] || typeof corpo[parte] !== 'object' || tamanhoJson(corpo[parte]) > 400000) throw new ErroHttp(400, `Conteúdo inválido: ${parte}.`);
-    estado[parte] = corpo[parte];
+    estado[parte] = parte === 'slides' ? comImagensConferidas(corpo.slides) : corpo[parte];
     if (parte === 'prova') { estado.versoes = null; estado.correcao = null; } // a correção em lote usa o gabarito e as versões
     if (parte === 'plano' && corpo.plano.titulo) campos.titulo = texto(corpo.plano.titulo, 150);
     // habilidades editadas pelo professor: só códigos da lista oficial da matéria na série, com o texto oficial
@@ -254,6 +260,17 @@ rota('DELETE', 'aulas/:id', async ({ usuario, params }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
   await db.excluirAula(aula.id);
   return { ok: true };
+});
+
+/** Só ficam nos slides imagens do Wikimedia (com autor e licença) ou do Storage do projeto. */
+const comImagensConferidas = (deck) => ({
+  ...deck,
+  slides: (Array.isArray(deck.slides) ? deck.slides : []).map((s) => {
+    if (!s?.imagem) return s;
+    const { imagem, ...resto } = s;
+    const limpa = s.tipo === 'conteudo' ? limparImagem(imagem, { storage: db.urlSupabase(), embutida: db.usarMemoria() }) : null;
+    return limpa ? { ...resto, imagem: limpa } : resto;
+  }),
 });
 
 const PRE_REQUISITO = { slides: 'plano', prova: 'plano', interativa: 'slides' };
@@ -303,7 +320,7 @@ rota('POST', 'aulas/:id/duplicar', async ({ usuario, params, corpo }) => {
     professor_id: usuario.id, turma_id: turmaId, serie: destino.serie, etapa: destino.etapa, materia: destino.materia, habilidades: destino.habilidades,
     assunto: aula.assunto, observacoes: aula.observacoes,
     nivel, bimestre: aula.bimestre, titulo: mesmaVersao ? `${aula.titulo || aula.assunto} (cópia)` : null,
-    estado: mesmaVersao ? aula.estado : {}, origem_id: aula.id,
+    estado: mesmaVersao ? { ...aula.estado, correcao: null } : {}, origem_id: aula.id, // os alunos corrigidos ficam só na original
   });
   const tarefa = mesmaVersao ? null : await iniciarTarefa({ tipo: 'plano', professorId: usuario.id, aula: nova });
   return { aula: nova, tarefa };
@@ -357,24 +374,24 @@ rota('POST', 'aulas/:id/versoes', async ({ usuario, params }) => {
 
 rota('POST', 'aulas/:id/questoes-do-banco', async ({ usuario, params, corpo }) => {
   const aula = await aulaDoProfessor(params.id, usuario);
-  const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).slice(0, 30).map(id);
-  const escolhidas = await db.obterQuestoes(ids, usuario.id);
+  const { ids, substituir } = validarQuestoesDoBanco(corpo);
+  const escolhidas = await db.obterQuestoes([...new Set(ids)], usuario.id);
   if (!escolhidas.length) throw new ErroHttp(400, 'Nenhuma questão selecionada.');
   const estado = aula.estado || {};
-  const atuais = estado.prova?.questoes || [];
-  const novas = escolhidas.map((q) => ({
-    tipo: q.tipo, nivel: q.nivel, enunciado: q.enunciado, alternativas: q.alternativas || [], resposta: q.resposta,
-    resolucao: q.resolucao || [], verificacao: { confere: null, resposta_verificador: null, do_banco: true },
-  }));
+  const atuais = substituir ? [] : estado.prova?.questoes || [];
+  const { materia } = camposDeMateria(aula);
+  const novas = escolhidas.map((q) => questaoDoBanco(q, (codigo) => habilidadePorCodigo(codigo)?.texto || ''));
+  if (materia === 'redacao') prepararRedacao(novas); // a proposta volta a ser corrigida pela rubrica do ENEM
   estado.prova = {
     titulo: estado.prova?.titulo || `Avaliação: ${aula.titulo || aula.assunto}`,
     instrucoes: estado.prova?.instrucoes || 'Leia com atenção. Nas questões discursivas, mostre os cálculos.',
     questoes: [...atuais, ...novas].map((q, i) => ({ ...q, numero: i + 1 })),
   };
+  if (substituir) Object.assign(estado, { questoes: {}, verificacao: null });
   estado.versoes = null;
   estado.correcao = null;
   await db.atualizarAula(aula.id, { estado });
-  return { prova: estado.prova };
+  return { prova: estado.prova, verificacao: estado.verificacao || null };
 });
 
 rota('POST', 'aulas/:id/avaliar', async ({ usuario, params, corpo }) => {
@@ -408,9 +425,70 @@ rota('POST', 'aulas/:id/correcao', async ({ usuario, params, corpo }) => {
   const { alunos, erros } = lerRespostasEmLote(colado, prova, versoes);
   if (colado.trim() && !alunos.length) throw new ErroHttp(400, erros[0] || 'Nenhuma linha válida.');
   const corrigidos = corrigirLote(alunos, prova, versoes);
-  const correcao = corrigidos.length ? { alunos: corrigidos, atualizado_em: new Date().toISOString() } : null;
+  const discursivas = aula.estado.correcao?.discursivas; // apagar ou refazer a múltipla escolha não mexe nas discursivas
+  const correcao = corrigidos.length || discursivas ? { alunos: corrigidos, ...(discursivas ? { discursivas } : {}), atualizado_em: new Date().toISOString() } : null;
   await db.atualizarAula(aula.id, { estado: { ...aula.estado, correcao } });
-  return { correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano) : null };
+  return { correcao, erros, resumo: correcao ? resumoDaCorrecao(corrigidos, prova, plano, correcao) : null };
+});
+
+// ---------- discursivas e redações: a IA sugere, o professor decide ----------
+function questaoDiscursiva(aula, numero) {
+  const q = aula.estado?.prova?.questoes?.find((x) => x.numero === numero && x.tipo === 'discursiva');
+  if (!q) throw naoEncontrado('Questão discursiva');
+  return q;
+}
+/** Grava a lista de uma questão, relendo a aula: a IA demora, e outra parte pode ter mudado nesse tempo. */
+async function gravarDiscursivas(aulaId, usuario, numero, questao, mudar) {
+  const aula = await aulaDoProfessor(aulaId, usuario);
+  const atual = questaoDiscursiva(aula, numero);
+  if (atual.enunciado !== questao.enunciado || atual.resposta !== questao.resposta) throw new ErroHttp(409, 'A questão mudou durante a correção. Recarregue a página e corrija de novo.');
+  const correcao = { alunos: [], ...(aula.estado.correcao || {}) };
+  const discursivas = { ...(correcao.discursivas || {}), [numero]: mudar(correcao.discursivas?.[numero] || []) };
+  if (!discursivas[numero].length) delete discursivas[numero];
+  const vazia = !correcao.alunos.length && !Object.keys(discursivas).length;
+  const nova = vazia ? null : { ...correcao, discursivas, atualizado_em: new Date().toISOString() };
+  await db.atualizarAula(aula.id, { estado: { ...aula.estado, correcao: nova } });
+  return { correcao: nova };
+}
+async function semTarefaAtiva(aula) {
+  // a geração regrava o conteúdo da aula inteiro e poderia apagar as notas
+  if ((await db.tarefasAtivas({ aulaId: aula.id })).length) throw new ErroHttp(409, 'Espere a geração desta aula terminar para corrigir.');
+}
+
+rota('POST', 'aulas/:id/correcao/discursivas', async ({ usuario, params, corpo }) => {
+  const { numero, respostas, segunda } = validarPedidoDiscursivas(corpo);
+  const aula = await aulaDoProfessor(params.id, usuario);
+  const questao = questaoDiscursiva(aula, numero);
+  if (questao.proposta && respostas.length > 1) throw new ErroHttp(400, 'Envie uma redação por vez.');
+  await semTarefaAtiva(aula);
+  const llm = await clienteServidor({ professorId: usuario.id, sigiloso: true });
+  const { corrigidas, provedor } = await sugerirCorrecao(llm, entradaDaAula(aula), questao, respostas, { segunda });
+  return { ...(await gravarDiscursivas(aula.id, usuario, numero, questao, (atuais) => juntarRespostas(atuais, corrigidas))), provedor };
+});
+
+rota('PATCH', 'aulas/:id/correcao/discursivas', async ({ usuario, params, corpo }) => {
+  const { numero, notas } = validarNotasDiscursivas(corpo);
+  const aula = await aulaDoProfessor(params.id, usuario);
+  await semTarefaAtiva(aula);
+  const porNome = new Map(notas.map((n) => [chaveDoNome(n.nome), n.nota]));
+  return gravarDiscursivas(aula.id, usuario, numero, questaoDiscursiva(aula, numero), (atuais) => atuais.map((r) => (porNome.has(chaveDoNome(r.nome)) ? { ...r, nota_final: porNome.get(chaveDoNome(r.nome)), revisada: true } : r)));
+});
+
+rota('POST', 'aulas/:id/correcao/discursivas/apagar', async ({ usuario, params, corpo }) => {
+  const { numero } = validarNumeroDaQuestao(corpo);
+  const aula = await aulaDoProfessor(params.id, usuario);
+  await semTarefaAtiva(aula);
+  return gravarDiscursivas(aula.id, usuario, numero, questaoDiscursiva(aula, numero), () => []);
+});
+
+// ---------- imagem enviada pelo professor ----------
+rota('POST', 'aulas/:id/imagem', async ({ usuario, params, corpo }) => {
+  const aula = await aulaDoProfessor(params.id, usuario);
+  const bytes = Buffer.from(validarEnvioDeImagem(corpo).dados, 'base64');
+  const tipo = tipoDaImagem(bytes);
+  if (!tipo) throw new ErroHttp(400, 'Envie uma foto ou imagem JPEG, PNG ou WebP.');
+  if (bytes.length > LIMITE_IMAGEM) throw new ErroHttp(400, 'Imagem grande demais (até 500 KB).');
+  return { url: await db.salvarImagem({ professorId: usuario.id, aulaId: aula.id, bytes, tipo }) };
 });
 
 rota('GET', 'aulas/:id/resultados', async ({ usuario, params }) => {
@@ -594,7 +672,8 @@ rota('POST', 'comunidade/:id/usar', async ({ usuario, params }) => {
   const origem = await aulaDaComunidade(params.id);
   const aula = await db.criarAula({
     professor_id: usuario.id, serie: origem.serie, ...camposDeMateria(origem), assunto: origem.assunto, observacoes: origem.observacoes, nivel: origem.nivel,
-    titulo: origem.titulo, estado: origem.estado, origem_id: origem.id,
+    // a correção tem nomes e respostas de alunos: nunca vai junto para outro professor
+    titulo: origem.titulo, estado: { ...origem.estado, correcao: null }, origem_id: origem.id,
   });
   return { aula };
 });

@@ -5,6 +5,7 @@
 import { SECOES } from './core/estrutura.js?v=__VERSAO__';
 import { ehMatematica } from './core/catalogo.js?v=__VERSAO__';
 import { delimitarLatex } from './core/latex.js?v=__VERSAO__';
+import { creditoDaImagem } from './core/imagens.js?v=__VERSAO__';
 
 const nomeDaSecao = (slide) => slide.secaoTitulo || SECOES.find((s) => s.id === slide.secao)?.titulo;
 
@@ -27,6 +28,15 @@ const lista = (itens, ordenada, fragmentos) =>
     (itens || []).map((t) => el('li', { texto: t, classe: fragmentos ? 'fragment' : null }))
   );
 
+/** Imagem do slide com o crédito (autor e licença) sempre junto. */
+function figura(img) {
+  const credito = creditoDaImagem(img);
+  return el('figure', { classe: 'imagem-slide' }, [
+    el('img', { src: img.url, alt: img.alt || '', referrerpolicy: 'no-referrer' }),
+    credito ? el('figcaption', {}, img.pagina ? el('a', { href: img.pagina, target: '_blank', rel: 'noopener', texto: credito }) : el('span', { texto: credito })) : null,
+  ]);
+}
+
 // append() de nós DOM escreve "null" se receber null; aqui filtramos.
 export function anexar(no, ...filhos) {
   no.append(...filhos.filter(Boolean));
@@ -35,7 +45,7 @@ export function anexar(no, ...filhos) {
 
 export function montarSlide(slide, { fragmentos = true } = {}) {
   const sec = el('section', {
-    classe: `slide slide-${slide.tipo || 'conteudo'}`,
+    classe: `slide slide-${slide.tipo || 'conteudo'}${slide.imagem ? ' slide-com-imagem' : ''}`,
     // fundo com a barra azul à esquerda, ocupando a tela inteira (como no .pptx)
     'data-background-color': { capa: '#1f4e79', secao: '#163a5c' }[slide.tipo] || null,
     'data-background-gradient':
@@ -94,6 +104,7 @@ export function montarSlide(slide, { fragmentos = true } = {}) {
             ? el('span', { classe: 'etiqueta etiqueta-secao', texto: nomeDaSecao(slide) })
             : null,
         el('h2', { texto: slide.titulo }),
+        slide.imagem ? figura(slide.imagem) : null,
         lista(slide.topicos, false, fragmentos),
         slide.destaque ? el('div', { classe: `destaque ${frag || ''}` }, [el('strong', { texto: 'Ideia-chave' }), el('p', { texto: slide.destaque })]) : null,
         slide.formula ? el('div', { classe: 'formula', texto: `$$${slide.formula}$$` }) : null

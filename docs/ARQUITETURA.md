@@ -80,6 +80,8 @@ flowchart LR
 | Supabase Postgres | Todos os dados (via `service_role` no servidor) | `lib/db.js` |
 | Supabase Realtime | Progresso das tarefas em tempo real (`postgres_changes` em `tarefas`) | `public/js/sessao.js` |
 | Groq, Gemini, OpenRouter | Geração de conteúdo e conferência de gabarito | `public/core/llm.js`, `lib/ia.js` |
+| Supabase Storage | Imagens enviadas pelo professor (balde público `imagens-aulas`, criado no 1º envio) | `lib/db.js` (`salvarImagem`) |
+| Wikimedia Commons | Busca de imagens livres, direto do navegador | `public/core/imagens.js`, `public/js/views/aula-imagens.js` |
 | jsDelivr | KaTeX, pptxgenjs, MathJax (fórmulas em imagem no .pptx), Reveal.js (apresentação), docx 9.8.1 (planejamento em Word), supabase-js, qrcode-generator | `public/index.html`, `public/slides.html`, `public/pptx-matematica.js`, `public/js/sessao.js`, `public/js/views/aula.js` |
 | Google Classroom e WhatsApp | Só links de compartilhamento (`classroom.google.com/share?url=…`, `wa.me/?text=…`); sem API | `public/js/views/aula.js` |
 
@@ -120,7 +122,9 @@ Outros caminhos de login no cliente (`public/js/sessao.js`): link por e-mail (`s
 
 ### 2.2 Geração em segundo plano (fila de tarefas)
 
-Cada parte da aula (plano, slides, prova, interativa) e o planejamento do bimestre viram uma **tarefa** com uma lista de `etapas`. Cada execução da função faz **uma etapa** e chama a próxima por HTTP, para que nenhuma execução passe do tempo limite da Vercel. A trava (`travar_tarefa`) impede dois workers na mesma etapa.
+Cada parte da aula (plano, slides, prova, interativa) e o planejamento do bimestre viram uma **tarefa** com uma lista de `etapas`. Cada execução da função faz **um lote** e chama o próximo por HTTP, para que nenhuma execução passe do tempo limite da Vercel. A trava (`travar_tarefa`) impede dois workers na mesma tarefa.
+
+Um lote é uma etapa sozinha (plano, montar, conferir, revisar) ou até `ETAPAS_PARALELAS` (padrão 3) etapas independentes ao mesmo tempo (material, slides, questões, artigos). Os slides de uma parte esperam o material dela. As etapas de um lote mudam o mesmo `estado`, por isso as gravações passam por uma fila (`criarFila`).
 
 ```mermaid
 sequenceDiagram
@@ -143,7 +147,7 @@ sequenceDiagram
   N->>RT: assina UPDATE da tarefa
   loop até não restar etapa aguardando
     T->>DB: travar_tarefa(id, 240 s)
-    T->>IA: executa a etapa
+    T->>IA: executa o lote de etapas
     IA-->>T: conteúdo em JSON
     T->>DB: salva aulas.estado e etapas
     DB-->>RT: UPDATE em tarefas

@@ -311,6 +311,161 @@ test('celular (390 px): telas principais sem rolagem lateral e alvos de toque de
   await cel.getByRole('button', { name: 'Cancelar' }).click();
 });
 
+// Capturas para olhar: E2E_FOTOS=/pasta npm run e2e
+const foto = (p, nome, o = {}) => (process.env.E2E_FOTOS ? p.screenshot({ path: `${process.env.E2E_FOTOS}/${nome}.png`, ...o }) : null);
+
+test('cartão-resposta: o cartão impresso pelo app é lido de uma foto torta e entra na correção', { skip: pular }, async () => {
+  const p = pagina;
+  await novaAula(p, { etapa: 'medio', serie: '1', materia: 'matematica', assunto: 'Função afim' });
+  await gerarParte(p, 'Slides', 'Gerar slides', 'Apresentar');
+  await gerarParte(p, 'Avaliação', 'Gerar avaliação', 'Gerar outra avaliação');
+  await aba(p, 'Correção').click();
+  await p.evaluate(() => { window.print = () => {}; });
+  await p.getByRole('button', { name: 'Imprimir cartões' }).click();
+  await controle(p, 'Quantos alunos?').fill('3');
+  await p.getByRole('button', { name: 'Imprimir', exact: true }).click();
+  assert.equal(await p.locator('.cartoes-impressao .cartao-resposta').count(), 3);
+  await p.emulateMedia({ media: 'print' });
+  await foto(p, 'cartoes-impressos', { fullPage: true });
+  await p.emulateMedia({ media: 'screen' });
+
+  // pinta nº 14 e as respostas A, B, C… e "fotografa" com perspectiva
+  const { svg, total } = await p.evaluate(() => {
+    const s = document.querySelector('.cartao-resposta').cloneNode(true);
+    const bolas = [...s.querySelectorAll('circle')];
+    const pintar = (c) => c.setAttribute('fill', '#223');
+    pintar(bolas[1]); pintar(bolas[10 + 4]);
+    const linhas = new Map();
+    for (const c of bolas.slice(20)) { const k = `${Math.floor((c.getAttribute('cx') - 52) / 40)}|${c.getAttribute('cy')}`; linhas.set(k, [...(linhas.get(k) || []), c]); }
+    [...linhas.values()].forEach((l, i) => pintar(l[i % l.length]));
+    return { svg: s.outerHTML, total: linhas.size };
+  });
+  assert.ok(total > 0);
+  const papel = await p.context().newPage();
+  await papel.setViewportSize({ width: 1200, height: 900 });
+  await papel.setContent(`<body style="margin:0;background:#8a7a66;perspective:1400px;display:grid;place-items:center;height:900px"><div style="background:#f4f1ea;width:980px;transform:rotateX(18deg) rotateY(-12deg) rotateZ(4deg)">${svg}</div></body>`);
+  const imagem = await papel.screenshot({ type: 'jpeg', quality: 70 });
+  await foto(papel, 'cartao-foto');
+  await papel.close();
+  const caixa = p.locator('textarea').first();
+  await p.locator('input[aria-label="Fotos dos cartões"]').setInputFiles([{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: imagem }]);
+  await p.waitForSelector('text=1 cartão lido');
+  const esperado = `14: ${Array.from({ length: total }, (_, i) => 'ABCDE'[i % 5]).join(' ')}`;
+  assert.equal(await caixa.inputValue(), esperado);
+  await foto(p, 'correcao-cartao', { fullPage: true });
+  await p.getByRole('button', { name: 'Corrigir', exact: true }).click();
+  await p.waitForSelector('h2:text-is("Desempenho da turma")');
+  assert.equal(await p.locator('td', { hasText: /^14$/ }).count(), 1);
+  // imagem que não é cartão: explica o que fazer
+  const nada = await p.locator('header').first().screenshot();
+  await p.locator('input[aria-label="Fotos dos cartões"]').setInputFiles([{ name: 'b.png', mimeType: 'image/png', buffer: nada }]);
+  await p.waitForSelector('text=não achei um cartão');
+});
+
+test('discursivas: sugerir, ajustar uma nota, aceitar o resto e ver no desempenho', { skip: pular }, async () => {
+  const p = pagina;
+  await controle(p, 'Respostas dos alunos').fill('14: resposta bem explicada, com o cálculo e a unidade.\n\nBia: não sei');
+  await p.getByRole('button', { name: 'Sugerir notas' }).click();
+  await p.locator('.modal').getByRole('button', { name: 'Sugerir notas' }).click();
+  await p.waitForSelector('text=2 notas para revisar');
+  await foto(p, 'discursivas', { fullPage: true });
+  const bia = p.locator('.resposta-aluno', { hasText: 'Bia' });
+  await bia.locator('input').fill('2,5');
+  await bia.getByRole('button', { name: 'Aceitar nota' }).click();
+  await p.waitForSelector('text=1 nota para revisar');
+  await p.getByRole('button', { name: /Aceitar 1 sem alerta/ }).click();
+  await p.getByRole('button', { name: 'Aceitar', exact: true }).click();
+  await p.waitForSelector('text=Todas as notas revisadas');
+  await p.waitForSelector('text=0,25 de 1');
+  await foto(p, 'desempenho', { fullPage: true });
+});
+
+test('avaliação montada do banco: escolhe, troca e substitui', { skip: pular }, async () => {
+  const p = pagina;
+  await aba(p, 'Avaliação').click();
+  await p.getByRole('button', { name: /Montar do banco/ }).click();
+  await p.waitForSelector('text=Nenhum pedido à IA é gasto');
+  const grade = p.locator('.grade-dificuldade').first();
+  await grade.locator('input').first().fill('3');
+  await p.locator('.grade-dificuldade').nth(1).locator('input').first().fill('1');
+  await p.getByRole('button', { name: 'Sortear questões' }).click();
+  await p.waitForSelector('text=Prévia: 4 questões');
+  await p.getByRole('button', { name: 'Tirar a questão 1' }).click();
+  await p.waitForSelector('text=Prévia: 3 questões');
+  await foto(p, 'banco');
+  await p.getByRole('button', { name: 'Usar estas questões' }).click();
+  await p.waitForSelector('text=/Substituir a avaliação apaga .*correção das discursivas/');
+  await p.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await p.waitForSelector('text=Avaliação montada');
+});
+
+test('imagem no slide: busca no Commons (simulado), crédito na tela; envio do aparelho', { skip: pular }, async () => {
+  const p = pagina;
+  const cor = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const x = c.getContext('2d'); x.fillStyle = '#3a7'; x.fillRect(0, 0, 640, 480); x.fillStyle = '#fff'; x.fillRect(80, 200, 480, 60); return c.toDataURL('image/png').split(',')[1]; });
+  const png = Buffer.from(cor, 'base64');
+  await p.context().route(/upload\.wikimedia\.org/, (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png }));
+  await p.context().route(/commons\.wikimedia\.org\/w\/api/, (r) => r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, json: { query: { pages: [{ index: 1, title: 'File:Grafico.png', imageinfo: [{ thumburl: 'https://upload.wikimedia.org/g.png', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Grafico.png', mime: 'image/png', width: 900, extmetadata: { Artist: { value: '<b>Maria</b> <img src=x onerror="window.invadiu=1">' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] }] } } }));
+  await aba(p, 'Slides').click();
+  await p.getByRole('button', { name: /^Colocar imagem no slide/ }).first().click();
+  await p.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await p.locator('.opcao-imagem').first().waitFor();
+  await foto(p, 'imagem-busca');
+  await p.locator('.opcao-imagem').first().click();
+  await p.waitForSelector('.miniatura-slide .imagem-slide:has-text("Maria · CC BY-SA 4.0 · Wikimedia Commons")');
+  assert.equal(await p.evaluate(() => window.invadiu), undefined);
+  await foto(p, 'slides-miniaturas');
+  await p.getByRole('button', { name: /^Colocar imagem no slide/ }).first().click();
+  const enviar = p.getByRole('button', { name: 'Enviar imagem' });
+  await controle(p, 'Imagem').setInputFiles([{ name: 'foto.png', mimeType: 'image/png', buffer: png }]);
+  await enviar.click();
+  await p.waitForSelector('text=Informe de quem é a imagem');
+  await controle(p, 'De quem é a imagem (crédito)').fill('Profa. Ana');
+  await enviar.click();
+  await p.waitForSelector('.miniatura-slide .imagem-slide:has-text("Imagem: Profa. Ana")');
+  // apresentação: a imagem cabe no slide
+  const [tela] = await Promise.all([p.context().waitForEvent('page'), p.getByRole('button', { name: /Apresentar/ }).or(p.getByRole('link', { name: /Apresentar/ })).first().click()]);
+  await tela.setViewportSize({ width: 1280, height: 720 });
+  await tela.waitForSelector('.slide');
+  for (let i = 0; i < 30 && !(await tela.locator('.slide-com-imagem:visible').count()); i++) { await tela.keyboard.press('ArrowRight'); await tela.waitForTimeout(60); }
+  for (let i = 0; i < 6; i++) { // revela os tópicos sem sair do slide
+    const antes = await tela.locator('.slide-com-imagem:visible h2').textContent();
+    await tela.keyboard.press('ArrowRight');
+    await tela.waitForTimeout(60);
+    if (await tela.locator('.slide-com-imagem:visible h2').count() === 0 || await tela.locator('.slide-com-imagem:visible h2').textContent() !== antes) { await tela.keyboard.press('ArrowLeft'); await tela.waitForTimeout(100); break; }
+  }
+  await foto(tela, 'apresentar-imagem');
+  const cabe = await tela.evaluate(() => { const s = [...document.querySelectorAll('.slide-com-imagem')].find((x) => x.offsetParent); const r = s.getBoundingClientRect(); return [...s.querySelectorAll('img,figcaption,li,.destaque')].every((e) => { const b = e.getBoundingClientRect(); return b.right <= r.right + 1 && b.bottom <= r.bottom + 1; }); });
+  assert.ok(cabe, 'texto e imagem dentro do slide');
+  await tela.close();
+});
+
+test('celular (390 px): correção, banco e imagem sem rolagem lateral', { skip: pular }, async () => {
+  const p = pagina;
+  await p.setViewportSize({ width: 390, height: 844 });
+  const semRolagem = async (nome) => { await foto(p, `cel-${nome}`, { fullPage: nome === 'correcao' }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), nome); };
+  await p.getByRole('button', { name: /^Colocar imagem no slide/ }).first().click();
+  await p.getByRole('button', { name: 'Buscar', exact: true }).click();
+  await p.locator('.opcao-imagem').first().waitFor();
+  await semRolagem('imagem');
+  await p.keyboard.press('Escape');
+  await p.locator('.abas-celular select').selectOption('avaliacao');
+  await p.getByRole('button', { name: /Montar do banco/ }).click();
+  await p.getByRole('button', { name: 'Sortear questões' }).click();
+  await p.waitForSelector('text=Prévia');
+  await p.locator('.previa-banco').scrollIntoViewIfNeeded();
+  await semRolagem('banco');
+  await p.keyboard.press('Escape');
+  await p.locator('.abas-celular select').selectOption('correcao');
+  await controle(p, 'Respostas dos alunos').fill('Bia: uma resposta explicada para a questão');
+  await p.getByRole('button', { name: 'Sugerir notas' }).click();
+  await p.locator('.modal').getByRole('button', { name: 'Sugerir notas' }).click();
+  await p.waitForSelector('.resposta-aluno');
+  await semRolagem('correcao');
+  const baixos = await p.evaluate(() => [...document.querySelectorAll('.bloco-discursivas button, .bloco-cartao button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 44).map((b) => b.textContent));
+  assert.deepEqual(baixos, [], 'alvos de toque');
+  await p.setViewportSize({ width: 1280, height: 900 });
+});
+
 test('nenhum erro de JavaScript em nenhuma página', { skip: pular }, () => {
   assert.deepEqual(errosDaPagina, []);
 });

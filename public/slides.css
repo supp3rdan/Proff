@@ -140,3 +140,17 @@ html, body.apresentacao { margin: 0; height: 100%; background: #0f2236; overflow
   display: block; color: #9a4d0b; font-size: .5em; letter-spacing: .1em; text-transform: uppercase; /* laranja de texto: contraste ≥ 7:1 no creme */
 }
 .apresentacao .destaque p { margin: .15em 0 0; font-weight: 600; }
+
+/* imagem ao lado do texto, com o crédito (autor e licença) embaixo */
+.palco > .slide-com-imagem { display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-auto-rows: max-content; column-gap: 34px; align-content: start; }
+.palco > .slide-com-imagem[hidden] { display: none; }
+.palco > .slide-com-imagem > .etiqueta { justify-self: start; }
+.palco > .slide-com-imagem > .etiqueta, .palco > .slide-com-imagem > h2 { grid-column: 1 / -1; }
+.palco > .slide-com-imagem > * { grid-column: 1; min-width: 0; }
+.palco > .slide-com-imagem > h2, .palco > .slide-com-imagem > .etiqueta { grid-column: 1 / -1; }
+.palco .imagem-slide { grid-column: 2 !important; grid-row: 3 / span 6; margin: 0; }
+.palco .slide-com-imagem ul { font-size: .86em; }
+.palco .slide-com-imagem .destaque, .palco .slide-com-imagem .formula { font-size: .86em; }
+.palco .imagem-slide img { display: block; width: 100%; max-height: 420px; object-fit: contain; border-radius: 10px; }
+.palco .imagem-slide figcaption { margin-top: 6px; font-size: 15px; line-height: 1.25; color: var(--suave); overflow-wrap: anywhere; }
+.palco .imagem-slide a { color: inherit; }

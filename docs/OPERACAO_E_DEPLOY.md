@@ -56,6 +56,7 @@ Modelo: [`.env.example`](../.env.example). Local: copie para `.env` (o `server.j
 | `WORKER_SECRET` | sim (produção) | Protege o worker da fila e a função SymPy | texto aleatório de 40+ caracteres (`openssl rand -hex 32`) |
 | `APP_URL` | recomendada, só em Production | Endereço usado pela fila para chamar a si mesma; nos previews vale `VERCEL_URL` | `https://proff-math.vercel.app` |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | nos previews protegidos | Criada pela Vercel ao ativar "Protection Bypass for Automation" | (gerada pela Vercel) |
+| `ETAPAS_PARALELAS` | não | Etapas de geração ao mesmo tempo (1 a 5) | `3` |
 | `LIMITE_DIARIO` | não | Pedidos à IA por professor por dia | `400` |
 | `LLM_TIMEOUT_MS` | não | Tempo limite por chamada de IA | `90000` |
 | `GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL` | não | Força um modelo; vazio usa as listas de `public/core/llm.js` | vazio |
