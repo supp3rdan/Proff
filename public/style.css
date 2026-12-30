@@ -380,6 +380,28 @@ a.cartao-aula:active { transform: scale(.99); border-color: var(--azul); }
   content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.08em;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: girar .8s linear infinite;
 }
+/* esqueletos: mesma forma da tela final; só aparecem se a resposta demorar mais de 0,15 s (sem piscar) */
+.so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.esqueleto { animation: aparecer .2s .15s both; }
+.grade-cartoes > .esqueleto { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: 14px; }
+.lista-habilidades > .esqueleto { display: grid; gap: 6px; }
+.osso { display: block; height: .95em; margin: 8px 0; border-radius: 6px; background: linear-gradient(90deg, #e6ecf2 25%, #f3f6f9 50%, #e6ecf2 75%) 0 0 / 200% 100%; animation: brilho 1.4s linear infinite; }
+.osso-curto { width: 35%; }
+.osso-medio { width: 65%; }
+.osso-titulo { width: 80%; max-width: 420px; height: 1.4em; }
+.osso-chips { height: 1.6em; }
+.osso-bloco { height: 140px; }
+.osso-faixa { height: 44px; margin: 12px 0 24px; }
+.osso-coluna { flex: 1; }
+.osso-pagina { min-height: 50vh; }
+.osso-caixa { border: 1px solid var(--borda); border-radius: 8px; padding: 8px 10px; }
+.osso-caixa .osso { margin: 4px 0; }
+@keyframes brilho { to { background-position: -200% 0; } }
+@keyframes aparecer { from { opacity: 0; } }
+.grade-cartoes, .lista-questoes { transition: opacity .15s; }
+[aria-busy="true"]:is(.grade-cartoes, .lista-questoes) { opacity: .55; }
+.moldura-previa { position: relative; }
+.moldura-previa > .esqueleto { position: absolute; inset: 0; padding: 20px; background: #fff; border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; }
 /* quem pede menos movimento no aparelho não vê giro, brilho nem deslize */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

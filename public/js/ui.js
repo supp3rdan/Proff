@@ -176,11 +176,44 @@ export const rotuloNivel = (n) => (NIVEIS.find(([v]) => v === n) || NIVEIS[0])[1
 
 export const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Manaus' }) : '');
 
-export function carregando(texto = 'Carregando…') {
-  return el('p', { classe: 'vazio', texto });
+/** Mostra o erro na área indicada (sem travar a tela). Com `tentar`, oferece "Tentar de novo". */
+export function mostrarErro(alvo, erro, tentar = null) {
+  alvo.removeAttribute('aria-busy');
+  if (alvo.dataset) delete alvo.dataset.pronta;
+  substituir(alvo,
+    el('p', { classe: 'erro', role: 'alert', texto: erro?.message || String(erro) }),
+    tentar ? botao('Tentar de novo', ocupado('Tentando…', async () => tentar())) : null);
 }
 
-/** Mostra o erro na área indicada (sem travar a tela). */
-export function mostrarErro(alvo, erro) {
-  substituir(alvo, el('p', { classe: 'erro', texto: erro?.message || String(erro) }));
+// ---------- esqueletos: o desenho da tela aparece antes dos dados ----------
+const osso = (classe = '') => el('span', { classe: `osso ${classe}` });
+const FORMAS = {
+  cartoes: () => el('div', { classe: 'cartao' }, [osso('osso-curto'), osso('osso-titulo'), osso(), osso('osso-chips'), osso('osso-medio')]),
+  habilidades: () => el('div', { classe: 'osso-caixa' }, [osso(), osso('osso-medio')]),
+  questoes: () => el('div', { classe: 'cartao questao-banco' }, [osso('osso-medio'), osso(), osso(), osso('osso-curto')]),
+  aula: () => el('div', {}, [
+    el('div', { classe: 'cartao cabecalho-aula' }, el('div', { classe: 'osso-coluna' }, [osso('osso-curto'), osso('osso-titulo'), osso('osso-medio')])),
+    osso('osso-faixa'),
+    el('div', { classe: 'cartao osso-pagina' }, [osso('osso-titulo'), osso('osso-medio'), osso(), osso(), osso('osso-medio'), osso('osso-bloco'), osso(), osso('osso-medio')]),
+  ]),
+  painel: () => el('div', {}, [osso('osso-titulo'), osso('osso-medio'), el('div', { classe: 'numeros' }, [1, 2, 3].map(() => el('div', { classe: 'numero' }, [osso('osso-titulo'), osso()]))), el('div', { classe: 'cartao osso-pagina' }, [osso('osso-titulo'), osso(), osso(), osso(), osso('osso-medio')])]),
+};
+/** Esqueleto com a forma da tela final (evita tela branca e salto de layout). O leitor de tela ouve só `texto`. */
+export function esqueleto(forma, quantos = 1, texto = 'Carregando…') {
+  return el('div', { classe: `esqueleto esqueleto-${forma}`, role: 'status' }, [
+    el('span', { classe: 'so-leitor', texto }),
+    ...Array.from({ length: quantos }, () => { const f = FORMAS[forma](); f.setAttribute('aria-hidden', 'true'); return f; }),
+  ]);
+}
+
+/** Lista começando a carregar: na 1ª vez, esqueleto; depois (filtro, busca), os itens atuais ficam esmaecidos até a resposta. */
+export function listaCarregando(lista, forma, quantos, texto) {
+  if (lista.dataset.pronta) lista.setAttribute('aria-busy', 'true');
+  else substituir(lista, esqueleto(forma, quantos, texto));
+}
+/** Troca o conteúdo da lista pela resposta. */
+export function listaPronta(lista, ...itens) {
+  lista.dataset.pronta = '1';
+  lista.removeAttribute('aria-busy');
+  return substituir(lista, ...itens);
 }

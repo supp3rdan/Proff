@@ -5,7 +5,7 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
+  renderizarMatematica, esqueleto, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
@@ -43,7 +43,7 @@ const hojeEmManaus = () => new Date(Date.now() - 4 * 3600 * 1000).toISOString().
 
 export async function telaAula(alvo, aulaId, ctx) {
   const t = { aula: null, tarefas: [], avaliacoes: [], aba: ctx.aba || 'plano', paradas: [], turmas: [], html: null, versao: 'original' };
-  substituir(alvo, carregando());
+  substituir(alvo, esqueleto('aula', 1, 'Abrindo a aula…'));
 
   async function recarregar() {
     const r = await get(`aulas/${aulaId}`);
@@ -51,10 +51,10 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   try {
-    await recarregar();
-    t.turmas = (await get('turmas')).turmas;
+    const [, { turmas }] = await Promise.all([recarregar(), get('turmas')]);
+    t.turmas = turmas;
   } catch (erro) {
-    return mostrarErro(alvo, erro);
+    return mostrarErro(alvo, erro, ctx.recarregar);
   }
 
   const estado = () => t.aula.estado || {};
@@ -862,8 +862,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     }
     conteudo.append(caixaCompartilhar(), avaliar('interativa'));
     const previa = el('iframe', { classe: 'previa-interativa', title: 'Prévia da aula interativa', sandbox: 'allow-scripts allow-popups' });
-    conteudo.append(previa);
-    htmlInterativa().then((h) => (previa.srcdoc = h)).catch((erro) => aviso(erro.message, 'erro'));
+    const espera = esqueleto('painel', 1, 'Montando a prévia…');
+    const moldura = el('div', { classe: 'moldura-previa' }, [previa, espera]);
+    conteudo.append(moldura);
+    htmlInterativa().then((h) => {
+      previa.addEventListener('load', () => espera.remove(), { once: true });
+      previa.srcdoc = h;
+    }).catch((erro) => mostrarErro(moldura, erro, desenharAba));
   }
 
   async function abrirInterativa() {
@@ -970,7 +975,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       conteudo.append(vazio('Ative o "Link para os alunos" na aba Aula interativa. Quando os alunos terminarem os jogos, os resultados aparecem aqui.'));
       return;
     }
-    const area = el('div', {}, carregando());
+    const area = el('div', {}, esqueleto('painel', 1, 'Carregando os resultados…'));
     conteudo.append(area);
     try {
       const r = await get(`aulas/${t.aula.id}/resultados`);
@@ -993,7 +998,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       );
       renderizarMatematica(area);
     } catch (erro) {
-      mostrarErro(area, erro);
+      mostrarErro(area, erro, desenharAba);
     }
   }
 
