@@ -4,14 +4,14 @@
 import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
-  el, substituir, botao, ocupado, executarNoBotao, conferirNaHora, conferirCampos, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
+  el, substituir, botao, rotular, ocupado, executarNoBotao, avisarDesfeito, conferirNaHora, conferirCampos, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
   renderizarMatematica, esqueleto, listaCarregando, listaPronta, andamentoDaTarefa, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
   montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
 import { regraTexto, regraInteiro, lerInteiro, semAcento, normalizarCodigoBncc } from '../../core/campos.js?v=__VERSAO__';
-import { criarContadorDeRequisicoes, estagioDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
+import { criarContadorDeRequisicoes, criarOtimista, estagioDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
 import {
@@ -849,17 +849,20 @@ export async function telaComunidade(alvo, ctx) {
       if (!requisicoes.vigente(id)) return;
       if (!aulas.length) return listaPronta(lista, vazio('Nenhuma aula compartilhada ainda. Compartilhe as suas na aba "Aula interativa" de cada aula.'));
       listaPronta(lista, ...aulas.map((a) => {
-        // sem texto de "carregando": o rótulo do coração muda sozinho quando a resposta chega
-        const curtir = botao(`${a.curtida ? '❤️' : '🤍'} ${a.curtidas}`, ocupado('', async () => {
-          try {
-            const { curtida } = await post(`comunidade/${a.id}/curtir`);
-            a.curtida = curtida;
-            a.curtidas += curtida ? 1 : -1;
-            curtir.textContent = `${a.curtida ? '❤️' : '🤍'} ${a.curtidas}`;
-          } catch (erro) {
-            aviso(erro.message, 'erro');
-          }
-        }), 'botao botao-pequeno');
+        // o coração muda na hora; se o servidor falhar, volta e avisa
+        const deOutros = a.curtidas - (a.curtida ? 1 : 0);
+        const curtir = botao('', () => curtida.definir(!curtida.atual()), 'botao botao-pequeno');
+        const mostrarCurtida = (sim) => {
+          const n = deOutros + (sim ? 1 : 0);
+          curtir.textContent = `${sim ? '❤️' : '🤍'} ${n}`;
+          rotular(curtir, `Curtir esta aula (${contagem(n, 'curtida')})`, sim);
+        };
+        const curtida = criarOtimista({
+          inicial: Boolean(a.curtida), mostrar: mostrarCurtida,
+          enviar: async () => (await post(`comunidade/${a.id}/curtir`)).curtida,
+          aoFalhar: avisarDesfeito('A curtida não foi salva.'),
+        });
+        mostrarCurtida(curtida.atual());
         return el('div', { classe: 'cartao cartao-aula' }, [
           el('div', { classe: 'cartao-aula-topo' }, [el('span', { classe: 'meta', texto: rotuloAula(a) }), el('span', { classe: `selo-nivel nivel-${a.nivel}`, texto: rotuloNivel(a.nivel) })]),
           el('h2', { texto: a.titulo || a.assunto }),

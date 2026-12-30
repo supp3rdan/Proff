@@ -59,13 +59,17 @@ export function rotular(b, nome, marcado) {
 /** Manipulador de clique que protege o botão contra clique duplo: `botao('Salvar', ocupado('Salvando…', salvar))`. */
 export const ocupado = (textoCarregando, fn) => (evento) => executarNoBotao(evento.currentTarget, textoCarregando, () => fn(evento));
 
-/** Aviso rápido no canto da tela. */
-export function aviso(mensagem, tipo = 'ok') {
-  const caixa = el('div', { classe: `toast toast-${tipo}`, texto: mensagem, role: 'status' });
+/** Aviso rápido no canto da tela. Erro fica mais tempo; `acao` = { texto, fn } põe um botão (ex.: "Tentar de novo"). */
+export function aviso(mensagem, tipo = 'ok', acao = null) {
+  const caixa = el('div', { classe: `toast toast-${tipo}`, role: tipo === 'erro' ? 'alert' : 'status' }, el('span', { texto: mensagem }));
+  if (acao) caixa.append(botao(acao.texto, () => { caixa.remove(); acao.fn(); }, 'botao botao-pequeno'));
   document.body.append(caixa);
-  setTimeout(() => caixa.classList.add('saindo'), 3200);
-  setTimeout(() => caixa.remove(), 3700);
+  const tempo = acao ? 9000 : tipo === 'erro' ? 6000 : 3200;
+  setTimeout(() => caixa.classList.add('saindo'), tempo);
+  setTimeout(() => caixa.remove(), tempo + 500);
 }
+/** Falha de uma mudança que já aparecia na tela: diz que foi desfeita e oferece tentar de novo (ver `criarOtimista`). */
+export const avisarDesfeito = (oQue) => (erro, tentar) => aviso(`${oQue} Desfizemos a mudança: ${erro.message}`, 'erro', { texto: 'Tentar de novo', fn: tentar });
 
 /** Pilha de janelas abertas: o Esc fecha só a do topo. (Exportada para teste.) */
 export function criarPilha() {

@@ -5,9 +5,10 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, conferirNaHora, conferirCampos, rotuloAula, anexar,
+  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, avisarDesfeito, conferirNaHora, conferirCampos, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { criarOtimista } from '../../core/assincrono.js?v=__VERSAO__';
 import { formatarDataDigitada, normalizarData, regraTexto } from '../../core/campos.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
@@ -114,21 +115,27 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   function seletorTurma() {
     const s = seletor([['', 'Sem turma'], ...t.turmas.map((x) => [x.id, x.nome])], t.aula.turma_id);
-    s.addEventListener('change', () => salvarCampos({ turma_id: s.value || null }));
-    return s;
+    return salvarNaHora(s, 'turma_id', 'A turma não foi salva.');
   }
   function seletorBimestre() {
     const s = seletor([['', '—'], ['1', '1º'], ['2', '2º'], ['3', '3º'], ['4', '4º']], t.aula.bimestre);
-    s.addEventListener('change', () => salvarCampos({ bimestre: s.value || null }));
-    return s;
+    return salvarNaHora(s, 'bimestre', 'O bimestre não foi salvo.');
   }
-  async function salvarCampos(campos) {
-    try {
-      t.aula = (await patch(`aulas/${t.aula.id}`, campos)).aula;
-      aviso('Salvo.');
-    } catch (erro) {
-      aviso(erro.message, 'erro');
-    }
+  /** A escolha vale na hora; se o servidor recusar, o seletor volta ao valor salvo. */
+  function salvarNaHora(s, nome, falhou) {
+    const escolha = criarOtimista({
+      inicial: s.value,
+      mostrar: (v) => { s.value = v; },
+      enviar: async (v) => {
+        const { aula } = await patch(`aulas/${t.aula.id}`, { [nome]: v || null });
+        t.aula[nome] = aula[nome]; // só este campo: o outro seletor pode estar salvando ao mesmo tempo
+        return v;
+      },
+      aoConfirmar: () => aviso('Salvo.'),
+      aoFalhar: avisarDesfeito(falhou),
+    });
+    s.addEventListener('change', () => escolha.definir(s.value));
+    return s;
   }
 
   function desenharAbas() {
@@ -268,23 +275,31 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   function avaliar(parte) {
-    const atual = t.avaliacoes.find((a) => a.parte === parte)?.nota;
-    const enviar = async (nota) => {
+    const salva = t.avaliacoes.find((a) => a.parte === parte);
+    const botoes = [[1, '👍', 'Gostei deste conteúdo'], [-1, '👎', 'Não gostei deste conteúdo']].map(([nota, icone, nome]) => ({ nota, nome, b: botao(icone, () => dar(nota), 'botao-icone') }));
+    const mostrar = (a) => botoes.forEach(({ nota, nome, b }) => {
+      b.classList.toggle('marcado', a?.nota === nota);
+      rotular(b, nome, a?.nota === nota);
+    });
+    // marca na hora, sem redesenhar a aba; o "obrigado" só sai quando o servidor confirma
+    const escolha = criarOtimista({
+      inicial: salva, mostrar,
+      enviar: async (a) => {
+        const { avaliacao } = await post(`aulas/${t.aula.id}/avaliar`, { parte, nota: a.nota, comentario: a.comentario });
+        t.avaliacoes = [...t.avaliacoes.filter((x) => x.parte !== parte), avaliacao];
+        return a;
+      },
+      aoConfirmar: () => aviso('Obrigado pela avaliação!'),
+      aoFalhar: avisarDesfeito('A avaliação não foi salva.'),
+    });
+    const dar = async (nota) => {
       const comentario = nota === -1 ? await perguntar('O que não ficou bom?', 'Conte rapidamente (opcional). Isso ajuda a melhorar as próximas aulas.', { textoOk: 'Enviar' }) : '';
-      if (comentario === null) return;
-      try {
-        const { avaliacao } = await post(`aulas/${t.aula.id}/avaliar`, { parte, nota, comentario });
-        t.avaliacoes = [...t.avaliacoes.filter((a) => a.parte !== parte), avaliacao];
-        aviso('Obrigado pela avaliação!');
-        desenharAba();
-      } catch (erro) {
-        aviso(erro.message, 'erro');
-      }
+      if (comentario !== null) escolha.definir({ nota, comentario });
     };
+    mostrar(salva);
     return el('div', { classe: 'avaliacao-conteudo' }, [
       el('span', { texto: 'Este conteúdo ficou bom?' }),
-      rotular(botao('👍', () => enviar(1), `botao-icone ${atual === 1 ? 'marcado' : ''}`), 'Gostei deste conteúdo', atual === 1),
-      rotular(botao('👎', () => enviar(-1), `botao-icone ${atual === -1 ? 'marcado' : ''}`), 'Não gostei deste conteúdo', atual === -1),
+      ...botoes.map((x) => x.b),
       el('small', { classe: 'dica', texto: 'Planos bem avaliados viram exemplo para as próximas aulas.' }),
     ]);
   }
@@ -922,7 +937,11 @@ export async function telaAula(alvo, aulaId, ctx) {
     const link = a.slug ? `${location.origin}/a/${a.slug}` : '';
     const alternarPublica = el('input', { type: 'checkbox', checked: a.publica ? 'checked' : null });
     const alternarComunidade = el('input', { type: 'checkbox', checked: a.comunidade ? 'checked' : null });
+    // aqui NÃO há otimismo: publicar expõe a aula a outras pessoas e o link nasce no servidor
     const publicar = async (campos) => {
+      alternarPublica.disabled = true;
+      alternarComunidade.disabled = true;
+      publicando.hidden = false;
       try {
         t.aula = (await post(`aulas/${a.id}/publicar`, campos)).aula;
         aviso('Atualizado.');
@@ -934,6 +953,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     };
     alternarPublica.addEventListener('change', () => publicar({ publica: alternarPublica.checked }));
     alternarComunidade.addEventListener('change', () => publicar({ comunidade: alternarComunidade.checked }));
+
+    const publicando = el('p', { classe: 'dica', role: 'status', hidden: 'hidden', texto: 'Salvando o compartilhamento…' });
 
     const qr = el('canvas', { classe: 'qr', width: 220, height: 220, 'aria-label': 'QR Code do link da aula' });
     const qrPronto = a.publica && link ? desenharQr(qr, link) : Promise.resolve(false); // resolve true quando o QR foi desenhado
@@ -960,6 +981,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         qr,
       ]) : null,
       el('label', { classe: 'opcao' }, [alternarComunidade, el('strong', { texto: 'Compartilhar na comunidade' }), el('span', { classe: 'dica', texto: ' (outros professores podem ver, curtir e usar esta aula)' })]),
+      publicando,
     ]);
   }
 

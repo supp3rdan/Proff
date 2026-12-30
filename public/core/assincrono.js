@@ -13,6 +13,40 @@ export function criarContadorDeRequisicoes() {
 }
 
 /**
+ * Interface otimista para escolhas reversíveis (curtir, avaliar, trocar a turma): mostra na hora e confirma depois.
+ * `enviar(valor)` devolve o valor que ficou no servidor. Mudou de novo durante o envio? Só a última escolha é enviada
+ * em seguida (um pedido por vez). Se falhar, volta ao último valor confirmado e chama `aoFalhar(erro, tentarDeNovo)`.
+ */
+export function criarOtimista({ inicial, enviar, mostrar, aoConfirmar = () => {}, aoFalhar = () => {} }) {
+  let confirmado = inicial;
+  let desejado = inicial;
+  let enviando = false;
+  async function sincronizar() {
+    if (enviando) return;
+    enviando = true;
+    try {
+      // no máximo 3 voltas: rota de alternar (curtir) pode responder o contrário se o estado mudou em outra aba
+      for (let i = 0; desejado !== confirmado && i < 3; i++) confirmado = await enviar(desejado);
+      if (desejado !== confirmado) mostrar(desejado = confirmado);
+      aoConfirmar(confirmado);
+    } catch (erro) {
+      const tentado = desejado;
+      desejado = confirmado;
+      mostrar(confirmado);
+      aoFalhar(erro, () => definir(tentado));
+    } finally {
+      enviando = false;
+    }
+  }
+  function definir(valor) {
+    desejado = valor;
+    mostrar(valor);
+    return sincronizar();
+  }
+  return { definir, atual: () => desejado };
+}
+
+/**
  * Controle dos erros do acompanhamento de uma tarefa (polling). Regras:
  *  - 401 (sessão acabou) e 404 (tarefa não existe mais): não adianta insistir, `parar`;
  *  - outros erros (rede, 5xx): tenta de novo no próximo ciclo, mas só avisa UMA vez até voltar a responder;

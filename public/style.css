@@ -286,6 +286,8 @@ a.cartao-aula:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(3
 /* avisos rápidos */
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); transition: opacity .4s, transform .4s; max-width: min(420px, calc(100vw - 32px)); }
 .toast-erro { background: var(--vermelho); }
+.toast:has(.botao) { display: flex; align-items: center; gap: 12px; }
+.toast .botao { margin: 0; flex: none; color: var(--vermelho); border-color: #fff; }
 .toast.saindo { opacity: 0; transform: translateY(8px); }
 
 /* impressão: só o documento escolhido (plano, prova ou gabarito) */

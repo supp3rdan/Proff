@@ -54,3 +54,46 @@ test('regras de campo: mensagem específica, ou vazio quando está certo', async
   assert.deepEqual(['8 aulas', '1', '21', '', 'x'].map(aulas), ['', 'de 2 a 20', 'de 2 a 20', 'de 2 a 20', 'de 2 a 20']);
   assert.equal(c.regraTexto('Informe.')('   '), 'Informe.');
 });
+
+test('interface otimista: mostra na hora, envia só a última escolha e desfaz se falhar', async () => {
+  const { criarOtimista } = await import('../public/core/assincrono.js');
+  const tela = [];
+  const enviados = [];
+  let responder;
+  const o = criarOtimista({ inicial: 'a', mostrar: (v) => tela.push(v), enviar: (v) => { enviados.push(v); return new Promise((ok, falha) => { responder = { ok: () => ok(v), falha }; }); } });
+  const fim = o.definir('b');
+  assert.deepEqual(tela, ['b'], 'aparece antes da resposta');
+  o.definir('c');
+  o.definir('d');
+  assert.deepEqual(enviados, ['b'], 'um pedido por vez');
+  responder.ok();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(enviados, ['b', 'd'], 'pula a escolha do meio');
+  responder.ok();
+  await fim;
+  assert.equal(o.atual(), 'd');
+
+  // falha: volta ao confirmado e "tentar de novo" reenvia
+  let quebrado = true;
+  const falhas = [];
+  const visto = [];
+  const f = criarOtimista({ inicial: false, mostrar: (v) => visto.push(v), enviar: async (v) => { if (quebrado) throw new Error('sem rede'); return v; }, aoFalhar: (erro, tentar) => falhas.push([erro.message, tentar]) });
+  await f.definir(true);
+  assert.deepEqual([visto, f.atual(), falhas[0][0]], [[true, false], false, 'sem rede']);
+  quebrado = false;
+  await falhas[0][1]();
+  assert.equal(f.atual(), true);
+});
+
+test('interface otimista: rota de alternar que responde o contrário converge sem laço infinito', async () => {
+  const { criarOtimista } = await import('../public/core/assincrono.js');
+  let servidor = true; // já curtida em outra aba, mas a tela mostra "não curtida"
+  let pedidos = 0;
+  const o = criarOtimista({ inicial: false, mostrar: () => {}, enviar: async () => { pedidos += 1; servidor = !servidor; return servidor; } });
+  await o.definir(true);
+  assert.deepEqual([o.atual(), servidor], [true, true]);
+  assert.ok(pedidos <= 3);
+  const teimosa = criarOtimista({ inicial: false, mostrar: () => {}, enviar: async () => false });
+  await teimosa.definir(true);
+  assert.equal(teimosa.atual(), false, 'servidor manda');
+});
