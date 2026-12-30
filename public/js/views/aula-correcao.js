@@ -2,7 +2,7 @@
 // Recebe o contexto da tela da aula (aula.js); as regras ficam em core/cartao.js e core/discursivas.js.
 
 import { post, patch } from '../api.js?v=__VERSAO__';
-import { el, substituir, botao, ocupado, aviso, janela, confirmar, campo, seletor, anexar, barraDeAndamento } from '../ui.js?v=__VERSAO__';
+import { el, substituir, botao, ocupado, aviso, janela, confirmar, campo, seletor, anexar, barraDeAndamento, conferirNaHora, conferirCampos } from '../ui.js?v=__VERSAO__';
 import {
   CARTAO, CANTOS, ORIENTACAO, CODIGO, MAX_NO_CARTAO, codigoDaProva, desenhoDoCartao, bitsDoCodigo, paraCinza, lerCartoes, linhaDoCartao, juntarLinhas,
 } from '../../core/cartao.js?v=__VERSAO__';
@@ -248,10 +248,12 @@ export function blocoDiscursivas(ctx) {
   function cartaoDaResposta(r) {
     const nota = el('input', { type: 'text', inputmode: 'decimal', value: r.nota_final != null ? mostrarNota(r.nota_final, redacao).replace('.', '') : r.sugestao.nota != null ? mostrarNota(r.sugestao.nota, redacao).replace('.', '') : '' });
     const salvar = ocupado('Salvando…', () => {
+      if (!conferirCampos(conferirNota)) return undefined;
       const valor = lerNota(nota.value, redacao);
-      if (valor === null) return aviso(`Digite uma nota de 0 a ${maximo}.`, 'erro');
       return salvarNotas([{ nome: r.nome, nota: valor }], `Nota de ${r.nome} salva.`);
     });
+    const campoNota = campo(`Nota (0 a ${maximo})`, nota);
+    const conferirNota = conferirNaHora(nota, (v) => (lerNota(v, redacao) === null ? `Digite uma nota de 0 a ${maximo}.` : ''));
     return el('article', { classe: `resposta-aluno ${r.revisada ? 'revisada' : ''}` }, [
       el('div', { classe: 'resposta-topo' }, [
         el('h4', { texto: r.nome }),
@@ -264,7 +266,7 @@ export function blocoDiscursivas(ctx) {
         c.justificativa ? el('span', { texto: ` ${c.justificativa}` }) : null,
         c.trecho ? el('q', { texto: c.trecho }) : null,
       ]))),
-      el('div', { classe: 'linha-nota' }, [campo(`Nota (0 a ${maximo})`, nota), botao(r.revisada ? 'Salvar nota' : 'Aceitar nota', salvar, r.revisada ? 'botao' : 'botao botao-primario')]),
+      el('div', { classe: 'linha-nota' }, [campoNota, botao(r.revisada ? 'Salvar nota' : 'Aceitar nota', salvar, r.revisada ? 'botao' : 'botao botao-primario')]),
     ]);
   }
 

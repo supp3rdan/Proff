@@ -5,9 +5,10 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, rotuloAula, anexar,
+  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, conferirNaHora, conferirCampos, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { formatarDataDigitada, normalizarData, regraTexto } from '../../core/campos.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
@@ -241,6 +242,11 @@ export async function telaAula(alvo, aulaId, ctx) {
     const professor = entrada(c.professor, 80);
     const turma = entrada(c.turma, 40);
     const data = entrada(c.data, 20);
+    // aceita 30122026, 30-12-26 ou 2026-12-30; texto livre ("___/___") continua valendo
+    data.addEventListener('input', (e) => {
+      if (!e.inputType?.startsWith('delete') && data.selectionStart === data.value.length) data.value = formatarDataDigitada(data.value);
+    });
+    data.addEventListener('blur', () => { data.value = normalizarData(data.value); });
     const j = janela('Cabeçalho para impressão', [
       el('p', { classe: 'dica', texto: 'Aparece no plano, na avaliação e no gabarito impressos. Fica salvo só neste navegador.' }),
       campo('Escola', escola),
@@ -249,7 +255,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Data', data, `Em branco: a data de hoje (${hojeEmManaus()}).`),
     ], {
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', () => {
-        localStorage.setItem(CHAVE_CABECALHO, JSON.stringify({ escola: escola.value.trim(), professor: professor.value.trim(), turma: turma.value.trim(), data: data.value.trim() }));
+        localStorage.setItem(CHAVE_CABECALHO, JSON.stringify({ escola: escola.value.trim(), professor: professor.value.trim(), turma: turma.value.trim(), data: normalizarData(data.value) }));
         j.fechar();
         desenharAba();
       }, 'botao botao-primario')],
@@ -389,6 +395,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     ], {
       larga: true,
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
+        if (!conferirCampos(conferirTitulo)) return;
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         const plano = {
           ...p, titulo: c.titulo.value.trim(), duracao: c.duracao.value.trim(), objetivos: separar(c.objetivos.value),
@@ -407,6 +414,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         }
       }), 'botao botao-primario')],
     });
+    const conferirTitulo = conferirNaHora(c.titulo, regraTexto('Dê um título ao plano.'));
   }
 
   // ---------- slides ----------
@@ -586,6 +594,9 @@ export async function telaAula(alvo, aulaId, ctx) {
     const resposta = el('input', { value: q.resposta || '' });
     const resolucao = el('textarea', { rows: 4 });
     resolucao.value = (q.resolucao || []).join('\n');
+    // uma regra só (validarEdicaoDeQuestao): cada mensagem aparece no campo a que se refere
+    const lerEdicao = () => validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: alternativas.value.split('\n') });
+    const erroDe = (inicio) => () => lerEdicao().erros.find((x) => inicio.test(x)) || '';
     const j = janela(`Editar questão ${numero}`, [
       campo('Enunciado', enunciado),
       q.tipo === 'multipla' ? campo('Alternativas (uma por linha, de A a E)', alternativas) : null,
@@ -596,8 +607,8 @@ export async function telaAula(alvo, aulaId, ctx) {
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         // confere no navegador antes do PATCH: texto vazio, alternativas e letra da resposta
-        const { erros, questao } = validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: separar(alternativas.value) });
-        if (erros.length) return aviso(erros[0], 'erro');
+        const { questao } = lerEdicao();
+        if (!conferirCampos(...conferidores)) return;
         // a edição muda o gabarito: versões A/B e a correção em lote já feitas deixam de valer (o servidor as apaga)
         const perde = perdasDoGabarito();
         if (perde.length && !(await confirmar(`Salvar esta edição apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Salvar e apagar'))) return;
@@ -612,6 +623,11 @@ export async function telaAula(alvo, aulaId, ctx) {
         }
       }), 'botao botao-primario')],
     });
+    const conferidores = [
+      conferirNaHora(enunciado, erroDe(/enunciado/)),
+      ...(q.tipo === 'multipla' ? [conferirNaHora(alternativas, erroDe(/^(Uma questão|Use no máximo)/))] : []),
+      conferirNaHora(resposta, erroDe(/^A resposta/)),
+    ];
   }
 
   /** O que uma mudança no gabarito apaga (o servidor apaga junto): versões A/B e a correção em lote. */

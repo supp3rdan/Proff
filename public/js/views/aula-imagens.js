@@ -1,7 +1,8 @@
 // Imagem de um slide: buscar no Wikimedia Commons (com autor e licença) ou enviar do aparelho.
 
 import { post } from '../api.js?v=__VERSAO__';
-import { el, substituir, botao, ocupado, aviso, janela, campo, executarNoBotao } from '../ui.js?v=__VERSAO__';
+import { el, substituir, botao, ocupado, aviso, janela, campo, executarNoBotao, conferirNaHora, conferirCampos } from '../ui.js?v=__VERSAO__';
+import { regraTexto } from '../../core/campos.js?v=__VERSAO__';
 import { urlDaBuscaCommons, lerBuscaCommons, creditoDaImagem, LIMITE_IMAGEM } from '../../core/imagens.js?v=__VERSAO__';
 
 /** HTML da API do Commons → só o texto (o documento criado não roda scripts nem baixa imagens). */
@@ -65,8 +66,7 @@ export function escolherImagem({ slide, numero, assunto, aulaId, salvar }) {
   const credito = el('input', { type: 'text', maxlength: '120', placeholder: 'Ex.: foto minha; Museu da Amazônia' });
   const descricao = el('input', { type: 'text', maxlength: '200', placeholder: 'Ex.: barco a vapor no porto de Manaus' });
   const enviar = botao('Enviar imagem', ocupado('Enviando…', async () => {
-    if (!arquivo.files[0]) return aviso('Escolha uma imagem.', 'erro');
-    if (!credito.value.trim()) return aviso('Informe de quem é a imagem.', 'erro');
+    if (!conferirCampos(conferirArquivo, conferirCredito)) return;
     try {
       const { url } = await post(`aulas/${aulaId}/imagem`, { dados: await reduzir(arquivo.files[0]) });
       await guardar({ url, autor: credito.value.trim(), alt: descricao.value.trim() || slide.titulo }, 'Imagem colocada no slide.');
@@ -90,4 +90,6 @@ export function escolherImagem({ slide, numero, assunto, aulaId, salvar }) {
     campo('Imagem', arquivo), campo('De quem é a imagem (crédito)', credito), campo('Descrição para quem não enxerga', descricao),
     el('div', { classe: 'acoes acoes-esquerda' }, enviar),
   ], { larga: true });
+  const conferirArquivo = conferirNaHora(arquivo, () => (arquivo.files[0] ? '' : 'Escolha uma imagem.'));
+  const conferirCredito = conferirNaHora(credito, regraTexto('Informe de quem é a imagem.'));
 }

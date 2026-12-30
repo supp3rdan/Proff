@@ -4,13 +4,14 @@
 import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
-  el, substituir, botao, ocupado, executarNoBotao, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
+  el, substituir, botao, ocupado, executarNoBotao, conferirNaHora, conferirCampos, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
   renderizarMatematica, esqueleto, listaCarregando, listaPronta, andamentoDaTarefa, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
   montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
 } from '../../core/planejamento-docx.js?v=__VERSAO__';
-import { criarContadorDeRequisicoes, estagioDaTarefa, preenchido as temTexto } from '../../core/assincrono.js?v=__VERSAO__';
+import { regraTexto, regraInteiro, lerInteiro, semAcento, normalizarCodigoBncc } from '../../core/campos.js?v=__VERSAO__';
+import { criarContadorDeRequisicoes, estagioDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
 import { assuntosSugeridos } from '../../core/assuntos.js?v=__VERSAO__';
 import {
@@ -75,8 +76,10 @@ function escolhaDeHabilidades(iniciais = []) {
     for (const caixa of lista.querySelectorAll('input[type=checkbox]')) caixa.disabled = !caixa.checked && marcadas.size >= MAXIMO;
   }
   function desenhar() {
-    const termo = filtro.value.trim().toLowerCase();
-    const visiveis = habilidades.filter((h) => !termo || `${h.codigo} ${h.texto}`.toLowerCase().includes(termo));
+    // aceita "navegacoes" sem acento e "ef07 hi-06" com espaço ou hífen
+    const termo = semAcento(filtro.value);
+    const codigo = normalizarCodigoBncc(filtro.value);
+    const visiveis = habilidades.filter((h) => !termo || semAcento(h.texto).includes(termo) || (codigo && h.codigo.includes(codigo)));
     if (!habilidades.length) return substituir(lista, el('p', { classe: 'vazio', texto: 'Nenhuma habilidade da BNCC para esta matéria nesta série.' }));
     if (!visiveis.length) return substituir(lista, el('p', { classe: 'vazio', texto: 'Nenhuma habilidade com esse filtro.' }));
     substituir(lista, ...visiveis.map((h) => {
@@ -223,7 +226,7 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
   ]);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!temTexto(assunto.value)) { aviso('Informe o assunto da aula.', 'erro'); assunto.focus(); return; }
+    if (!conferirCampos(campoAssunto)) return;
     return executarNoBotao(enviar, 'Criando…', async () => {
       try {
         const { aula } = await post('aulas', {
@@ -237,6 +240,8 @@ export async function telaNovaAula(alvo, ctx, preenchido = {}) {
       }
     });
   });
+  form.noValidate = true; // as mensagens ficam junto do campo
+  const campoAssunto = conferirNaHora(assunto, regraTexto('Informe o assunto da aula.'));
   substituir(alvo, form);
 }
 
@@ -310,10 +315,13 @@ export async function telaAulas(alvo) {
 // ---------------------------------------------------------------------------
 // Turmas e painel de desempenho
 // ---------------------------------------------------------------------------
+/** "8 aulas" → "8"; sem número único, deixa como está (a regra explica o erro). */
+const inteiroOuIgual = (v) => (Number.isNaN(lerInteiro(v)) ? v : String(lerInteiro(v)));
+
 export async function telaTurmas(alvo) {
   const nome = el('input', { maxlength: 80, required: true, placeholder: 'Ex.: 7º B — manhã' });
   const serie = seletorSerie('1');
-  const ano = el('input', { type: 'number', min: 2000, max: 2100, value: new Date().getFullYear() });
+  const ano = el('input', { inputmode: 'numeric', autocomplete: 'off', value: new Date().getFullYear() });
   const materias = el('div', { classe: 'opcoes-materias' });
   const desenharMaterias = () => {
     const marcadas = new Set([...materias.querySelectorAll('input:checked')].map((c) => c.value));
@@ -354,11 +362,11 @@ export async function telaTurmas(alvo) {
   ]);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!temTexto(nome.value)) { aviso('Informe o nome da turma.', 'erro'); nome.focus(); return; }
+    if (!conferirCampos(campoNome, campoAno)) return;
     return executarNoBotao(form.querySelector('button[type=submit]'), 'Cadastrando…', async () => {
       try {
         await post('turmas', {
-          nome: nome.value.trim(), etapa: etapaDaSerie(serie.value), serie: serie.value, ano_letivo: ano.value,
+          nome: nome.value.trim(), etapa: etapaDaSerie(serie.value), serie: serie.value, ano_letivo: lerInteiro(ano.value),
           materias: [...materias.querySelectorAll('input:checked')].map((c) => c.value),
         });
         nome.value = '';
@@ -369,6 +377,9 @@ export async function telaTurmas(alvo) {
       }
     });
   });
+  form.noValidate = true;
+  const campoNome = conferirNaHora(nome, regraTexto('Informe o nome da turma.'));
+  const campoAno = conferirNaHora(ano, regraInteiro(2000, 2100, 'Informe um ano entre 2000 e 2100.'), { normalizar: inteiroOuIgual });
   substituir(alvo, el('h1', { texto: 'Turmas' }), form, el('h2', { texto: 'Turmas cadastradas' }), lista);
   carregar();
 }
@@ -446,7 +457,7 @@ export async function telaBimestre(alvo) {
   });
   const periodo = seletor([['bimestre', 'Um bimestre (com sequência de aulas)'], ['anual', 'Ano letivo (planejamento anual)']], 'bimestre');
   const bimestre = seletor(BIMESTRES, '1');
-  const quantidade = el('input', { type: 'number', min: 2, max: 20, value: 8 });
+  const quantidade = el('input', { inputmode: 'numeric', autocomplete: 'off', value: 8 });
   const campoBimestre = campo('Bimestre', bimestre);
   const campoQuantidade = campo('Quantidade de aulas', quantidade);
   const conteudos = el('textarea', { rows: 3, maxlength: 2000, required: true, placeholder: 'Ex.: Grandes navegações; Renascimento; Reformas religiosas' });
@@ -485,13 +496,13 @@ export async function telaBimestre(alvo) {
   periodo.addEventListener('change', ajustarPeriodo);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!temTexto(conteudos.value)) { aviso('Informe os conteúdos do período.', 'erro'); conteudos.focus(); return; }
     const anual = periodo.value === 'anual';
+    if (!conferirCampos(...(anual ? [] : [conferirQuantidade]), conferirConteudos)) return;
     return executarNoBotao(enviar, anual ? 'Planejando o ano…' : 'Planejando…', async () => {
       try {
         const { sequencia } = await post('sequencias', {
           etapa: etapaDaSerie(serie.value), serie: serie.value, materia: materia.value, turma_id: turma.value || null,
-          ...(anual ? { abrangencia: 'anual' } : { bimestre: bimestre.value || null, quantidade: quantidade.value }), conteudos: conteudos.value.trim(),
+          ...(anual ? { abrangencia: 'anual' } : { bimestre: bimestre.value || null, quantidade: lerInteiro(quantidade.value) }), conteudos: conteudos.value.trim(),
         });
         location.hash = `#/sequencia/${sequencia.id}`;
       } catch (erro) {
@@ -499,6 +510,9 @@ export async function telaBimestre(alvo) {
       }
     });
   });
+  form.noValidate = true;
+  const conferirQuantidade = conferirNaHora(quantidade, regraInteiro(2, 20, 'Escolha de 2 a 20 aulas.'), { normalizar: inteiroOuIgual });
+  const conferirConteudos = conferirNaHora(conteudos, regraTexto('Informe os conteúdos do período.', 3));
   substituir(alvo, el('h1', { texto: 'Planejar o bimestre ou o ano' }), form, el('h2', { texto: 'Planejamentos salvos' }), lista);
   carregar();
 }
@@ -766,7 +780,7 @@ export async function telaBanco(alvo) {
   const materia = seletorMateria(null, '', { vazio: ['', 'Todas as matérias'] });
   const tipo = seletor([['', 'Todos os tipos'], ['multipla', 'Múltipla escolha'], ['discursiva', 'Discursiva']], '');
   const dificuldade = seletor([['', 'Todas'], ['fácil', 'Fácil'], ['médio', 'Médio'], ['difícil', 'Difícil']], '');
-  const habilidade = el('input', { type: 'search', maxlength: 12, placeholder: 'Ex.: EF07HI06', autocapitalize: 'characters' });
+  const habilidade = el('input', { type: 'search', maxlength: 20, placeholder: 'Ex.: EF07HI06', autocapitalize: 'characters' });
   const busca = el('input', { type: 'search', placeholder: 'Buscar no enunciado ou assunto' });
   const lista = el('div', { classe: 'lista-questoes' });
   const requisicoes = criarContadorDeRequisicoes();
@@ -778,7 +792,7 @@ export async function telaBanco(alvo) {
     if (materia.value) q.set('materia', materia.value);
     if (tipo.value) q.set('tipo', tipo.value);
     if (dificuldade.value) q.set('nivel', dificuldade.value);
-    if (habilidade.value.trim()) q.set('habilidade', habilidade.value.trim().toUpperCase());
+    if (normalizarCodigoBncc(habilidade.value)) q.set('habilidade', normalizarCodigoBncc(habilidade.value));
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
       const { questoes } = await get(`questoes?${q}`);

@@ -791,16 +791,12 @@ test('arquivos: nome seguro de download e slides guardados por aula', async () =
 });
 
 test('assíncrono: só a requisição mais recente vale, campos só com espaços e controle de erros do polling', async () => {
-  const { criarContadorDeRequisicoes, preenchido, criarControleDeErros, estagioDaTarefa } = await import('../public/core/assincrono.js');
+  const { criarContadorDeRequisicoes, criarControleDeErros, estagioDaTarefa } = await import('../public/core/assincrono.js');
   const c = criarContadorDeRequisicoes();
   const a = c.proxima();
   const b = c.proxima();
   assert.equal(c.vigente(a), false, 'a resposta da escolha anterior é ignorada');
   assert.equal(c.vigente(b), true);
-  assert.equal(preenchido('   '), false);
-  assert.equal(preenchido('\n\t'), false);
-  assert.equal(preenchido(' a '), true);
-  assert.equal(preenchido(null), false);
   const e = criarControleDeErros();
   assert.deepEqual(e.falha(new TypeError('Failed to fetch')), { avisar: true, parar: false }, '1ª queda de rede avisa');
   assert.deepEqual(e.falha(new TypeError('Failed to fetch')), { avisar: false, parar: false }, 'as próximas não repetem o aviso');

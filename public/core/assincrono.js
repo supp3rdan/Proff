@@ -12,9 +12,6 @@ export function criarContadorDeRequisicoes() {
   };
 }
 
-/** Texto com algo além de espaços? (Campos obrigatórios não aceitam só espaços.) */
-export const preenchido = (valor) => String(valor ?? '').trim().length > 0;
-
 /**
  * Controle dos erros do acompanhamento de uma tarefa (polling). Regras:
  *  - 401 (sessão acabou) e 404 (tarefa não existe mais): não adianta insistir, `parar`;

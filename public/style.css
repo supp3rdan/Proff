@@ -76,6 +76,8 @@ textarea { resize: vertical; }
 .progresso .detalhe { color: var(--suave); font-size: .85rem; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
+.erro-campo { color: var(--vermelho); font-weight: 600; font-size: .88rem; }
+[aria-invalid="true"] { border-color: var(--vermelho); box-shadow: 0 0 0 1px var(--vermelho); }
 .erro { color: var(--vermelho); background: #fdecea; padding: 12px 14px; border-radius: 8px; }
 
 /* abas */

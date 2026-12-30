@@ -141,6 +141,49 @@ export function campo(rotulo, controle, dica) {
   return el('label', { classe: 'campo' }, [el('span', { texto: rotulo }), controle, dica ? el('small', { classe: 'dica', texto: dica }) : null]);
 }
 
+let campos = 0;
+/**
+ * Confere um campo na hora: ao sair dele e, depois do primeiro erro, a cada tecla. A mensagem fica junto do campo.
+ * `regra(valor)` devolve '' ou o erro; `normalizar(valor)` arruma o texto ao sair ("ef07 hi06" → "EF07HI06").
+ * Devolve { conferir(): boolean, controle, mostrar(erro) } para `conferirCampos` no envio.
+ */
+export function conferirNaHora(controle, regra = () => '', { normalizar } = {}) {
+  const erro = el('small', { classe: 'erro-campo', id: `erro-campo-${++campos}`, 'aria-live': 'polite', hidden: 'hidden' });
+  controle.insertAdjacentElement('afterend', erro);
+  let comErro = false;
+  const mostrar = (mensagem) => {
+    comErro = Boolean(mensagem);
+    if (erro.textContent !== mensagem) erro.textContent = mensagem;
+    erro.hidden = !mensagem;
+    if (mensagem) {
+      controle.setAttribute('aria-invalid', 'true');
+      controle.setAttribute('aria-errormessage', erro.id);
+    } else {
+      controle.removeAttribute('aria-invalid');
+      controle.removeAttribute('aria-errormessage');
+    }
+  };
+  const conferir = () => {
+    if (normalizar && controle.value !== normalizar(controle.value)) controle.value = normalizar(controle.value);
+    mostrar(regra(controle.value));
+    return !comErro;
+  };
+  controle.addEventListener('blur', (e) => {
+    // indo para um botão ou link: quem confere é o envio (a mensagem empurraria o botão e o clique se perderia)
+    if (e.relatedTarget?.closest?.('button, a')) return;
+    setTimeout(() => { if (controle.isConnected && document.activeElement !== controle) conferir(); }, 150);
+  });
+  controle.addEventListener('input', () => { if (comErro) mostrar(regra(controle.value)); });
+  controle.addEventListener('change', () => { if (comErro) mostrar(regra(controle.value)); });
+  return { conferir, controle, mostrar };
+}
+/** No envio: confere todos (mostra todos os erros de uma vez) e leva o foco ao primeiro com problema. */
+export function conferirCampos(...lista) {
+  const ruins = lista.filter((c) => !c.conferir());
+  ruins[0]?.controle.focus();
+  return !ruins.length;
+}
+
 export function seletor(opcoes, valor) {
   const s = el('select');
   for (const [v, t] of opcoes) s.append(el('option', { value: v, texto: t, selected: String(v) === String(valor ?? '') ? 'selected' : null }));
