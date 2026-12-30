@@ -63,7 +63,10 @@ export const ocupado = (textoCarregando, fn) => (evento) => executarNoBotao(even
 export function aviso(mensagem, tipo = 'ok', acao = null) {
   const caixa = el('div', { classe: `toast toast-${tipo}`, role: tipo === 'erro' ? 'alert' : 'status' }, el('span', { texto: mensagem }));
   if (acao) caixa.append(botao(acao.texto, () => { caixa.remove(); acao.fn(); }, 'botao botao-pequeno'));
-  document.body.append(caixa);
+  // pilha: um aviso novo não cobre o anterior (nem o botão dele)
+  let pilha = document.querySelector('.toasts');
+  if (!pilha) document.body.append(pilha = el('div', { classe: 'toasts' }));
+  pilha.append(caixa);
   const tempo = acao ? 9000 : tipo === 'erro' ? 6000 : 3200;
   setTimeout(() => caixa.classList.add('saindo'), tempo);
   setTimeout(() => caixa.remove(), tempo + 500);
@@ -143,6 +146,19 @@ export function perguntar(titulo, rotulo, { placeholder = '', textoOk = 'OK' } =
 
 export function campo(rotulo, controle, dica) {
   return el('label', { classe: 'campo' }, [el('span', { texto: rotulo }), controle, dica ? el('small', { classe: 'dica', texto: dica }) : null]);
+}
+
+/** Opções secundárias recolhidas. `resumo()` diz, com tudo fechado, o que está valendo. */
+export function maisOpcoes(titulo, conteudo, resumo = () => '') {
+  const valendo = el('span', { classe: 'dica' });
+  const atualizar = () => { valendo.textContent = resumo(); };
+  const elemento = el('details', { classe: 'mais-opcoes campo-inteiro' }, [
+    el('summary', {}, [el('strong', { texto: titulo }), valendo]),
+    el('div', { classe: 'mais-opcoes-corpo' }, conteudo),
+  ]);
+  for (const evento of ['input', 'change', 'toggle']) elemento.addEventListener(evento, atualizar);
+  atualizar();
+  return { elemento, atualizar };
 }
 
 let campos = 0;

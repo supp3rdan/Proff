@@ -5,12 +5,12 @@ import { estimarEspera, progressoDaTarefa } from '../public/core/assincrono.js';
 
 test('espera com prazo: a contagem só diminui e, se estourar, a frase muda em vez de parar no zero', () => {
   const em = (desdeUltima) => estimarEspera({ segPorParte: 20, desdeUltima });
-  assert.equal(em(0).texto, 'faltam cerca de 20 s');
-  assert.equal(em(12).texto, 'faltam cerca de 10 s');
+  assert.equal(em(0).texto, 'faltam cerca de 20\u00a0s');
+  assert.equal(em(12).texto, 'faltam cerca de 10\u00a0s');
   assert.deepEqual([em(20).estourou, em(20).restanteSeg], [true, 0]);
   assert.match(em(90).texto, /demorando mais que o normal/);
   assert.equal(estimarEspera({ feitas: 3, total: 3 }).texto, '', 'terminou: sem estimativa');
-  assert.equal(estimarEspera({ feitas: 2, total: 4, ateUltima: 120, desdeUltima: 10 }).texto, 'faltam cerca de 2 min');
+  assert.equal(estimarEspera({ feitas: 2, total: 4, ateUltima: 120, desdeUltima: 10 }).texto, 'faltam cerca de 2\u00a0min');
 });
 
 test('progresso da tarefa: etapa demorada não faz a estimativa crescer', () => {
@@ -96,4 +96,22 @@ test('interface otimista: rota de alternar que responde o contrário converge se
   const teimosa = criarOtimista({ inicial: false, mostrar: () => {}, enviar: async () => false });
   await teimosa.definir(true);
   assert.equal(teimosa.atual(), false, 'servidor manda');
+});
+
+test('padrões: última série e matéria por professor, sem aceitar o que não existe no catálogo', async () => {
+  const { lerPreferencias: ler, guardarPreferencias: guardar, bimestreDoMes } = await import('../public/core/preferencias.js');
+  const dados = new Map();
+  const armazem = { getItem: (k) => dados.get(k) ?? null, setItem: (k, v) => dados.set(k, v) };
+  assert.deepEqual(ler(armazem, 'ana'), {});
+  guardar(armazem, 'ana', { serie: '7', materia: 'historia' });
+  assert.deepEqual(ler(armazem, 'ana'), { serie: '7', materia: 'historia' });
+  assert.deepEqual(ler(armazem, 'bia'), {}, 'outro professor no mesmo computador');
+  guardar(armazem, 'ana', { serie: '7', materia: 'quimica' });
+  assert.deepEqual(ler(armazem, 'ana'), { serie: '7' }, 'Química não existe no 7º ano');
+  guardar(armazem, 'ana', { serie: '99', materia: 'historia' });
+  assert.deepEqual(ler(armazem, 'ana'), {});
+  dados.set('proff:preferencias:ana', '{quebrado');
+  assert.deepEqual(ler(armazem, 'ana'), {});
+  guardar({ setItem() { throw new Error('cheio'); } }, 'ana', { serie: '7' }); // não quebra
+  assert.deepEqual([0, 2, 4, 7, 11].map((m) => bimestreDoMes(new Date(2026, m, 15))), [1, 1, 2, 3, 4]);
 });

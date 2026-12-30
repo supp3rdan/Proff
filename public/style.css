@@ -44,7 +44,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 16px 48px; }
 /* cartões e formulário */
 .cartao { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; }
 
-.formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: end; }
+.formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: start; }
 .campo { display: flex; flex-direction: column; gap: 6px; }
 .campo-inteiro { grid-column: 1 / -1; }
 label { font-weight: 600; font-size: .95rem; }
@@ -284,7 +284,8 @@ a.cartao-aula:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(3
 .modal-acoes { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--borda); }
 
 /* avisos rápidos */
-.toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); transition: opacity .4s, transform .4s; max-width: min(420px, calc(100vw - 32px)); }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; justify-items: end; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); transition: opacity .4s, transform .4s; max-width: min(420px, calc(100vw - 32px)); }
 .toast-erro { background: var(--vermelho); }
 .toast:has(.botao) { display: flex; align-items: center; gap: 12px; }
 .toast .botao { margin: 0; flex: none; color: var(--vermelho); border-color: #fff; }
@@ -384,6 +385,13 @@ a.cartao-aula:active { transform: scale(.99); border-color: var(--azul); }
   content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.08em;
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: girar .8s linear infinite;
 }
+/* opções secundárias recolhidas (nova aula, banco) */
+.mais-opcoes { border: 1px solid var(--borda); border-radius: 10px; background: var(--fundo); }
+.mais-opcoes > summary { cursor: pointer; padding: 10px 14px; min-height: 44px; color: var(--azul); }
+.mais-opcoes > summary .dica { display: block; }
+.mais-opcoes-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; padding: 4px 14px 14px; }
+.filtros .mais-opcoes { grid-column: 1 / -1; }
+
 /* espera de um pedido só, dentro do item que está sendo refeito */
 .espera { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--azul-claro); color: var(--azul); font-size: .9rem; }
 .miniatura[aria-busy="true"] .miniatura-slide, .questao[aria-busy="true"] > :not(.espera) { opacity: .5; }

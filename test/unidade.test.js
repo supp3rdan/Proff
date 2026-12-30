@@ -1140,11 +1140,11 @@ test('progresso da geração: etapa atual, fração e tempo estimado pela média
     etapas: Array.from({ length: total }, (_, i) => ({ situacao: i < feitas ? 'pronto' : i < feitas + erro ? 'erro' : 'aguardando' })),
   });
   const inicio = progressoDaTarefa(tarefa(0, 10, 1), agora);
-  assert.equal(inicio.texto, 'Etapa 1 de 10 · faltam cerca de 4 min', 'sem histórico: 25 s por etapa');
+  assert.equal(inicio.texto, 'Etapa 1 de 10 · faltam cerca de 4\u00a0min', 'sem histórico: 25 s por etapa');
   const meio = progressoDaTarefa(tarefa(4, 10, 100), agora);
   assert.equal(meio.restanteSeg, 150, '25 s de média x 6 etapas');
   assert.equal(meio.fracao, 0.4);
-  assert.match(progressoDaTarefa(tarefa(9, 10, 180), agora).texto, /faltam cerca de 20 s$/);
+  assert.match(progressoDaTarefa(tarefa(9, 10, 180), agora).texto, /faltam cerca de 20\u00a0s$/);
   assert.equal(progressoDaTarefa(tarefa(10, 10, 200), agora).texto, 'Etapa 10 de 10', 'concluída: sem estimativa');
   assert.equal(progressoDaTarefa(tarefa(3, 5, 30, 1), agora).feitas, 4, 'etapa com erro conta como concluída');
   assert.equal(progressoDaTarefa({}, agora).texto, '');

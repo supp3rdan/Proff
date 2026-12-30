@@ -80,7 +80,8 @@ export function estimarEspera({ feitas = 0, total = 1, ateUltima = 0, desdeUltim
   const media = feitas ? Math.max(3, ateUltima / feitas) : segPorParte;
   const restanteSeg = Math.max(0, Math.round(media * (total - feitas) - desdeUltima));
   if (!restanteSeg) return { restanteSeg, estourou: true, texto: 'está demorando mais que o normal, mas continua' };
-  const texto = restanteSeg < 60 ? `faltam cerca de ${Math.ceil(restanteSeg / 5) * 5} s` : `faltam cerca de ${Math.round(restanteSeg / 60)} min`;
+  // \u00a0: o número não se separa da unidade no fim da linha
+  const texto = restanteSeg < 60 ? `faltam cerca de ${Math.ceil(restanteSeg / 5) * 5}\u00a0s` : `faltam cerca de ${Math.round(restanteSeg / 60)}\u00a0min`;
   return { restanteSeg, estourou: false, texto };
 }
 
