@@ -5,7 +5,7 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, substituir, botao, ocupado, executarNoBotao, aviso, confirmar, campo, seletor, NIVEIS, rotuloNivel, dataCurta,
-  renderizarMatematica, esqueleto, listaCarregando, listaPronta, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
+  renderizarMatematica, esqueleto, listaCarregando, listaPronta, andamentoDaTarefa, mostrarErro, janela, seletorSerie, seletorMateria, opcoesDeMaterias, rotuloAula,
 } from '../ui.js?v=__VERSAO__';
 import {
   montarDocumentoPlanejamento, nomeArquivoPlanejamento, removerPastasDoZip, COMPETENCIAS_GERAIS, competenciasEspecificas, ehAnual,
@@ -648,6 +648,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
         el('p', { classe: 'meta', texto: `${rotuloAula(s)}${s.bimestre ? ` · ${s.bimestre}º bimestre` : ''} · Conteúdos: ${s.conteudos}` }),
         s.detalhes?.origem_anual ? el('p', {}, el('a', { href: `#/sequencia/${s.detalhes.origem_anual}`, texto: 'Ver o planejamento anual de onde este bimestre saiu' })) : null,
         ativa ? el('p', { classe: 'vazio', texto: etapaAtual?.id === 'planejamento' ? 'Escrevendo o planejamento detalhado (BNCC, objetivos e conteúdos)…' : 'Montando a sequência de aulas…' }) : null,
+        ativa?.etapas?.length ? andamentoDaTarefa(ativa) : null,
         !ativa && s.itens.length ? el('div', { classe: 'acoes acoes-esquerda' }, [
           p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,
           p
@@ -713,6 +714,7 @@ export async function telaSequencia(alvo, seqId, ctx) {
       ]),
       el('p', { classe: 'meta', texto: `${rotuloAula(s)} · ano letivo · Conteúdos: ${s.conteudos}` }),
       ativa ? el('p', { classe: 'vazio', texto: 'Distribuindo os conteúdos pelos 4 bimestres, com habilidades da BNCC…' }) : null,
+      ativa?.etapas?.length ? andamentoDaTarefa(ativa) : null,
       !ativa && !p ? el('p', { classe: 'erro', texto: 'O planejamento anual não ficou pronto.' }) : null,
       !ativa ? el('div', { classe: 'acoes acoes-esquerda' }, [
         p ? botao('Baixar .docx', () => abrirDownloadDocx(s, turmaNome, () => desenhar()), 'botao botao-primario') : null,

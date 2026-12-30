@@ -40,23 +40,33 @@ export function criarControleDeErros() {
 }
 
 /**
- * Progresso e tempo estimado de uma tarefa: { feitas, total, fracao, restanteSeg, texto }.
- * Estima pela média das etapas já concluídas (desde `criado_em`); antes da 1ª etapa, usa `segPorEtapa` (padrão 25 s,
- * o tempo típico de um pedido à IA). Etapa com erro conta como concluída para o progresso.
+ * Quanto falta: média das partes já concluídas x partes que faltam, MENOS o tempo passado desde a última conclusão
+ * (assim a contagem só diminui enquanto uma parte demora). Sem nenhuma concluída, usa `segPorParte`.
+ * Se a previsão estourar, o texto muda em vez de congelar no zero. Devolve { restanteSeg, estourou, texto }.
+ */
+export function estimarEspera({ feitas = 0, total = 1, ateUltima = 0, desdeUltima = 0, segPorParte = 25 }) {
+  if (!total || feitas >= total) return { restanteSeg: 0, estourou: false, texto: '' };
+  const media = feitas ? Math.max(3, ateUltima / feitas) : segPorParte;
+  const restanteSeg = Math.max(0, Math.round(media * (total - feitas) - desdeUltima));
+  if (!restanteSeg) return { restanteSeg, estourou: true, texto: 'está demorando mais que o normal, mas continua' };
+  const texto = restanteSeg < 60 ? `faltam cerca de ${Math.ceil(restanteSeg / 5) * 5} s` : `faltam cerca de ${Math.round(restanteSeg / 60)} min`;
+  return { restanteSeg, estourou: false, texto };
+}
+
+/**
+ * Progresso e tempo estimado de uma tarefa: { feitas, total, fracao, restanteSeg, estourou, texto }.
+ * Usa `criado_em` e `atualizado_em` (última etapa concluída); 25 s é o tempo típico de um pedido à IA.
+ * Etapa com erro conta como concluída para o progresso.
  */
 export function progressoDaTarefa(tarefa, agora = Date.now(), { segPorEtapa = 25 } = {}) {
   const etapas = tarefa?.etapas || [];
   const total = etapas.length;
   const feitas = etapas.filter((e) => e.situacao === 'pronto' || e.situacao === 'erro').length;
   const inicio = Date.parse(tarefa?.criado_em || '') || agora;
-  const decorrido = Math.max(0, (agora - inicio) / 1000);
-  // várias etapas rodam ao mesmo tempo: sem histórico, a estimativa divide pelo que está em andamento
-  const juntas = Math.max(1, etapas.filter((e) => e.situacao === 'gerando').length);
-  const media = feitas ? Math.max(3, decorrido / feitas) : segPorEtapa / juntas;
-  const restanteSeg = total && feitas < total ? Math.round(media * (total - feitas)) : 0;
-  const tempo = !restanteSeg ? '' : restanteSeg < 60 ? 'falta menos de 1 min' : `faltam cerca de ${Math.max(1, Math.round(restanteSeg / 60))} min`;
-  const texto = total ? `Etapa ${Math.min(feitas + 1, total)} de ${total}${tempo ? ` · ${tempo}` : ''}` : '';
-  return { feitas, total, fracao: total ? feitas / total : 0, restanteSeg, texto };
+  const ultima = feitas ? Math.min(agora, Math.max(inicio, Date.parse(tarefa?.atualizado_em || '') || agora)) : inicio;
+  const e = estimarEspera({ feitas, total, ateUltima: (ultima - inicio) / 1000, desdeUltima: Math.max(0, (agora - ultima) / 1000), segPorParte: segPorEtapa });
+  const texto = total ? `Etapa ${Math.min(feitas + 1, total)} de ${total}${e.texto ? ` · ${e.texto}` : ''}` : '';
+  return { feitas, total, fracao: total ? feitas / total : 0, restanteSeg: e.restanteSeg, estourou: e.estourou, texto };
 }
 
 /** Marca do estágio da tarefa: muda quando a etapa em andamento muda (ex.: sequência pronta → planejamento). */

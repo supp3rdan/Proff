@@ -2,13 +2,14 @@
 // Recebe o contexto da tela da aula (aula.js); as regras ficam em core/cartao.js e core/discursivas.js.
 
 import { post, patch } from '../api.js?v=__VERSAO__';
-import { el, substituir, botao, ocupado, aviso, janela, confirmar, campo, seletor, anexar } from '../ui.js?v=__VERSAO__';
+import { el, substituir, botao, ocupado, aviso, janela, confirmar, campo, seletor, anexar, barraDeAndamento } from '../ui.js?v=__VERSAO__';
 import {
   CARTAO, CANTOS, ORIENTACAO, CODIGO, MAX_NO_CARTAO, codigoDaProva, desenhoDoCartao, bitsDoCodigo, paraCinza, lerCartoes, linhaDoCartao, juntarLinhas,
 } from '../../core/cartao.js?v=__VERSAO__';
 import {
   LIMITES_DISCURSIVAS, lerRespostasDiscursivas, lerNota, mostrarNota, pedidosNecessarios, chaveDoNome,
 } from '../../core/discursivas.js?v=__VERSAO__';
+import { estimarEspera } from '../../core/assincrono.js?v=__VERSAO__';
 import { contagem } from '../../core/texto.js?v=__VERSAO__';
 
 // ---------------------------------------------------------------------------
@@ -183,7 +184,7 @@ export function blocoDiscursivas(ctx) {
   caixa.addEventListener('input', () => { d.rascunho[q.numero] = caixa.value; });
   const segunda = el('input', { type: 'checkbox', checked: d.segunda ? 'checked' : null });
   segunda.addEventListener('change', () => { d.segunda = segunda.checked; });
-  const andamento = el('div', { role: 'status' });
+  const andamento = el('div');
 
   async function sugerir() {
     const { respostas, erros } = lerRespostasDiscursivas(caixa.value, { redacao });
@@ -200,12 +201,25 @@ export function blocoDiscursivas(ctx) {
     const tamanho = redacao ? 1 : LIMITES_DISCURSIVAS.lote;
     const restantes = [...respostas];
     let falha = null;
+    // barra com o tempo que falta e, embaixo, cada sugestão assim que chega
+    const inicio = Date.now();
+    let ultima = inicio;
+    const barra = barraDeAndamento(() => {
+      const feitas = respostas.length - restantes.length;
+      const { texto } = estimarEspera({ feitas, total: respostas.length, ateUltima: (ultima - inicio) / 1000, desdeUltima: (Date.now() - ultima) / 1000, segPorParte: redacao ? 20 : 3 });
+      return { feitas, total: respostas.length, texto: `${feitas} de ${contagem(respostas.length, 'corrigida')}${texto ? ` · ${texto}` : ''}` };
+    });
+    const parciais = el('ul', { classe: 'parciais', role: 'status' });
+    substituir(andamento, barra.elemento, el('p', { classe: 'dica', texto: 'Deixe esta tela aberta. Você revisa cada nota no fim.' }), parciais);
     while (restantes.length) {
-      substituir(andamento, el('p', { classe: 'dica', texto: `Corrigindo ${respostas.length - restantes.length + 1} de ${respostas.length}… Deixe esta tela aberta.` }));
       try {
         const r = await post(`aulas/${t.aula.id}/correcao/discursivas`, { numero: q.numero, respostas: restantes.slice(0, tamanho), segunda: redacao && d.segunda });
         aplicar(r.correcao);
-        restantes.splice(0, tamanho);
+        const nomes = new Set(restantes.splice(0, tamanho).map((x) => chaveDoNome(x.nome)));
+        ultima = Date.now();
+        barra.atualizar();
+        anexar(parciais, ...(r.correcao.discursivas?.[q.numero] || []).filter((x) => nomes.has(chaveDoNome(x.nome)))
+          .map((x) => el('li', { texto: `${x.nome}: sugestão ${mostrarNota(x.sugestao.nota, redacao)}` })));
       } catch (erro) { falha = erro; break; }
     }
     window.dispatchEvent(new Event('proff:uso'));

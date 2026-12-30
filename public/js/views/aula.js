@@ -5,11 +5,10 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, esqueleto, mostrarErro, rotuloAula, anexar,
+  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
-import { progressoDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
 import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, perdasAoMudarGabarito, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
@@ -72,6 +71,8 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   // ---------- estrutura da tela ----------
   const progresso = el('div', { classe: 'progresso-aula' });
+  // o leitor de tela ouve só a mudança de etapa (a caixa de progresso é redesenhada inteira)
+  const anuncio = el('p', { classe: 'so-leitor', role: 'status' });
   const conteudo = el('div', { classe: 'painel cartao' });
   const abas = el('nav', { classe: 'abas', role: 'tablist', 'aria-label': 'Partes da aula' });
   // no celular, as 7 abas viram uma lista de escolha (não cabem na largura)
@@ -100,6 +101,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       ]),
       el('p', { classe: 'aviso aviso-ia', role: 'note', texto: AVISO_IA }),
       progresso,
+      anuncio,
       abas,
       abasCelular,
       conteudo
@@ -145,16 +147,14 @@ export async function telaAula(alvo, aulaId, ctx) {
   function desenharProgresso() {
     const ativas = t.tarefas.filter((x) => ['pendente', 'rodando'].includes(x.status) || x._recente);
     if (!ativas.length) return substituir(progresso);
+    const etapaAtual = ativas.flatMap((x) => x.etapas).find((e) => e.situacao === 'gerando')?.rotulo;
+    if (etapaAtual && anuncio.textContent !== `Gerando: ${etapaAtual}`) anuncio.textContent = `Gerando: ${etapaAtual}`;
     substituir(progresso, ...ativas.map((tarefa) => {
-      const andamento = progressoDaTarefa(tarefa);
       const rodando = ['pendente', 'rodando'].includes(tarefa.status);
       return el('div', { classe: 'cartao' }, [
       el('strong', { texto: { plano: 'Gerando o plano de aula', slides: 'Gerando os slides', prova: 'Gerando a avaliação', interativa: 'Gerando a aula interativa' }[tarefa.tipo] }),
       // progresso real (etapas concluídas) e tempo estimado pela média das etapas já feitas
-      rodando && andamento.total ? el('div', { classe: 'andamento' }, [
-        el('progress', { max: String(andamento.total), value: String(andamento.feitas), 'aria-label': `Progresso: ${andamento.feitas} de ${andamento.total} etapas` }),
-        el('span', { classe: 'meta', texto: andamento.texto }),
-      ]) : null,
+      rodando && tarefa.etapas.length ? andamentoDaTarefa(tarefa) : null,
       el('p', { classe: 'dica', texto: 'Pode fechar ou sair desta tela: a geração continua no servidor.' }),
       el('ol', { classe: 'progresso' }, tarefa.etapas.map((e) => el('li', { 'data-situacao': e.situacao }, [
         document.createTextNode(e.rotulo),
@@ -166,9 +166,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     ]);
     }));
   }
-  // o tempo estimado anda sozinho entre uma atualização e outra da tarefa
-  const relogio = setInterval(() => { if (t.tarefas.some((x) => ['pendente', 'rodando'].includes(x.status))) desenharProgresso(); }, 10000);
-  t.paradas.push(() => clearInterval(relogio));
+  /** Espera de um pedido só (refazer slide, trocar questão): aviso com prazo dentro do próprio item. Devolve quem o tira. */
+  function esperarEm(item, texto) {
+    const espera = esperaComPrazo(texto, 20);
+    item?.setAttribute('aria-busy', 'true');
+    item?.append(espera);
+    return () => { espera.remove(); item?.removeAttribute('aria-busy'); };
+  }
 
   function acompanhar(tarefa) {
     t.tarefas = [...t.tarefas.filter((x) => x.id !== tarefa.id), tarefa];
@@ -514,13 +518,14 @@ export async function telaAula(alvo, aulaId, ctx) {
   async function refazerSlide(i) {
     const pedido = await perguntar(`Refazer o slide ${i + 1}`, 'O que mudar? (opcional)', { placeholder: 'Ex.: usar um exemplo com dinheiro; deixar mais simples', textoOk: 'Refazer' });
     if (pedido === null) return;
-    aviso('Refazendo o slide…');
+    const terminar = esperarEm(conteudo.querySelectorAll('.miniatura')[i], 'Refazendo este slide…');
     try {
       const { slide } = await post(`aulas/${t.aula.id}/regerar-slide`, { indice: i, pedido });
       t.aula.estado.slides.slides[i] = slide;
       aviso('Slide refeito.');
       desenharAba();
     } catch (erro) {
+      terminar();
       aviso(erro.message, 'erro');
     }
   }
@@ -561,7 +566,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         // a data já vai no cabeçalho de impressão: aqui, só o que o aluno preenche
         el('div', { classe: 'linha-aluno' }, [el('span', { texto: 'Nome: ' }), el('span', { texto: 'Nº:' })]),
         paragrafo(prova.instrucoes),
-        el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao' }, [
+        el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao', 'data-questao': q.numero }, [
           el('p', { texto: q.enunciado }),
           q.alternativas?.length ? el('ol', { classe: 'alternativas', type: 'A' }, q.alternativas.map((x) => el('li', { texto: x }))) : el('div', { classe: 'espaco-resposta' }),
           original ? el('div', { classe: 'acoes-questao' }, [botao('✏️ Editar', () => editarQuestao(q.numero), 'botao botao-pequeno'), botao('🔄 Trocar', ocupado('Trocando…', () => trocarQuestao(q.numero)), 'botao botao-pequeno')]) : null,
@@ -618,7 +623,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (!(await confirmarPerdas(perdasDoGabarito(), 'Trocar a questão'))) return;
     const pedido = await perguntar(`Trocar a questão ${numero}`, 'Algum pedido? (opcional)', { placeholder: 'Ex.: mais fácil; contextualizada com esportes', textoOk: 'Trocar' });
     if (pedido === null) return;
-    aviso('Criando outra questão…');
+    const terminar = esperarEm(conteudo.querySelector(`[data-questao="${numero}"]`), 'Criando outra questão…');
     try {
       const { questao } = await post(`aulas/${t.aula.id}/regerar-questao`, { numero, pedido });
       const lista_ = t.aula.estado.prova.questoes;
@@ -629,6 +634,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       aviso('Questão trocada. Confira a resposta no gabarito.');
       desenharAba();
     } catch (erro) {
+      terminar();
       aviso(erro.message, 'erro');
     }
   }

@@ -3,6 +3,7 @@
 
 export { el, anexar, renderizarMatematica } from '../slides-render.js?v=__VERSAO__';
 import { el, anexar } from '../slides-render.js?v=__VERSAO__';
+import { progressoDaTarefa, estimarEspera } from '../core/assincrono.js?v=__VERSAO__';
 import { ETAPAS, MATERIAS, rotuloSerie, materiasDaEtapa, nomeMateria, etapaDaSerie } from '../core/catalogo.js?v=__VERSAO__';
 
 export const $ = (sel, raiz = document) => raiz.querySelector(sel);
@@ -183,6 +184,42 @@ export function mostrarErro(alvo, erro, tentar = null) {
   substituir(alvo,
     el('p', { classe: 'erro', role: 'alert', texto: erro?.message || String(erro) }),
     tentar ? botao('Tentar de novo', ocupado('Tentando…', async () => tentar())) : null);
+}
+
+// ---------- esperas longas: progresso e prazo ----------
+/** Repete `fn` enquanto `no` estiver na página (para sozinho quando a tela muda). */
+function enquantoVisivel(no, ms, fn) {
+  const id = setInterval(() => { if (no.isConnected) fn(); else clearInterval(id); }, ms);
+}
+
+/** Barra com texto que se atualiza sozinha. `medir()` devolve { feitas, total, texto }. */
+export function barraDeAndamento(medir) {
+  const barra = el('progress');
+  const texto = el('span', { classe: 'meta' });
+  const atualizar = () => {
+    const m = medir();
+    barra.max = Math.max(1, m.total);
+    barra.value = m.feitas;
+    barra.setAttribute('aria-label', `Progresso: ${m.feitas} de ${m.total}`);
+    texto.textContent = m.texto;
+  };
+  atualizar();
+  const elemento = el('div', { classe: 'andamento' }, [barra, texto]);
+  enquantoVisivel(elemento, 2000, atualizar);
+  return { elemento, atualizar };
+}
+/** Progresso real de uma tarefa do servidor (etapas concluídas) com o tempo que falta. */
+export const andamentoDaTarefa = (tarefa) => barraDeAndamento(() => progressoDaTarefa(tarefa)).elemento;
+
+/** Espera de um pedido só, com contagem regressiva; se estourar, a frase muda. O leitor de tela ouve só `texto`. */
+export function esperaComPrazo(texto, segundos) {
+  const inicio = Date.now();
+  const falta = el('span', { 'aria-hidden': 'true' });
+  const atualizar = () => { falta.textContent = ` ${estimarEspera({ segPorParte: segundos, desdeUltima: (Date.now() - inicio) / 1000 }).texto}`; };
+  atualizar();
+  const elemento = el('p', { classe: 'espera' }, [el('strong', { role: 'status', texto }), falta]);
+  enquantoVisivel(elemento, 1000, atualizar);
+  return elemento;
 }
 
 // ---------- esqueletos: o desenho da tela aparece antes dos dados ----------
