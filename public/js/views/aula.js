@@ -782,8 +782,8 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Respostas da turma', caixa),
       errosDaTentativa,
       barraAcoes(
-        botao('Corrigir', () => corrigir(caixa.value), 'botao botao-primario'),
-        e.correcao?.alunos?.length ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção da múltipla escolha desta avaliação?', 'Apagar')) corrigir(''); }) : null,
+        botao('Corrigir', ocupado('Corrigindo…', () => corrigir(caixa.value)), 'botao botao-primario'),
+        e.correcao?.alunos?.length ? botao('Apagar correção', ocupado('Apagando…', async () => { if (await confirmar('Apagar a correção da múltipla escolha desta avaliação?', 'Apagar')) await corrigir(''); })) : null,
       ),
       blocoCartao(contexto, caixa),
     );
@@ -819,7 +819,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       el('h3', { texto: 'Sugestões de reforço' }),
       el('ul', {}, r.sugestoes.map((s) => el('li', { texto: s }))),
       r.porHabilidade.some((h) => h.percentual != null && h.percentual < CORTE_REFORCO) && t.aula.nivel !== 'reforco'
-        ? barraAcoes(botao('Criar versão de reforço desta aula', async () => {
+        ? barraAcoes(botao('Criar versão de reforço desta aula', ocupado('Criando…', async () => {
           try {
             const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: 'reforco' });
             aviso('Versão de reforço criada: o plano está sendo gerado.');
@@ -827,7 +827,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           } catch (erro) {
             aviso(erro.message, 'erro');
           }
-        }, 'botao botao-primario'))
+        }), 'botao botao-primario'))
         : null,
       el('h3', { texto: 'Por questão' }),
       el('table', { classe: 'tabela' }, [
@@ -853,8 +853,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     const gerando = ativa('interativa');
     conteudo.append(barraAcoes(
       e.slides && !gerando ? botao(pronta ? 'Gerar de novo' : iniciada ? 'Gerar partes que faltam' : 'Gerar aula interativa', ocupado('Iniciando…', () => gerar('interativa', pronta)), pronta ? 'botao' : 'botao botao-primario') : null,
-      pronta ? botao('Abrir em nova aba', abrirInterativa, 'botao botao-primario') : null,
-      pronta ? botao('Baixar .html', baixarInterativa) : null,
+      pronta ? botao('Abrir em nova aba', ocupado('Abrindo…', abrirInterativa), 'botao botao-primario') : null,
+      pronta ? botao('Baixar .html', ocupado('Preparando…', () => baixarInterativa().catch((erro) => aviso(erro.message, 'erro')))) : null,
     ));
     if (!pronta) {
       conteudo.append(vazio(!e.slides ? 'Gere o plano e os slides primeiro: a aula interativa é feita a partir deles.' : gerando ? 'A aula interativa está sendo gerada…' : 'Uma página com a aula em formato de artigo, gráficos que o aluno pode mexer e joguinhos para fixar o assunto.'));
@@ -868,7 +868,14 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   async function abrirInterativa() {
     const janelaNova = window.open('', '_blank');
-    const url = URL.createObjectURL(new Blob([await htmlInterativa()], { type: 'text/html' }));
+    let html;
+    try {
+      html = await htmlInterativa();
+    } catch (erro) {
+      janelaNova?.close(); // sem isto sobrava uma aba em branco
+      return aviso(erro.message, 'erro');
+    }
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     if (janelaNova) janelaNova.location.href = url;
     else location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 60000);

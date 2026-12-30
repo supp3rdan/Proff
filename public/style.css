@@ -366,6 +366,25 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 .bimestre-anual { margin-top: 16px; }
 .bimestre-anual > .titulo-tela h2 { margin: 0; }
 
+/* todo toque responde na hora: estado pressionado (sem esperar o servidor) e anel girando no botão ocupado */
+button, a, label, summary, select { touch-action: manipulation; }
+.botao, .botao-icone, .aba { transition: transform .08s, background .12s; }
+.botao:active:not(:disabled), .botao-icone:active:not(:disabled), .aba:active, .opcao-imagem:active:not(:disabled) { transform: scale(.97); }
+.botao:active:not(:disabled), .botao-icone:active:not(:disabled) { background: #d6e4f0; }
+.botao-primario:active:not(:disabled) { background: #102c46; }
+.botao-perigo:active:not(:disabled) { background: #f9d4d0; }
+a.cartao-aula:active { transform: scale(.99); border-color: var(--azul); }
+.menu-principal a:active, .habilidade-opcao:active, .opcao-materia:active { background: #d6e4f0; color: var(--azul); }
+.botao[aria-busy="true"] { opacity: .8; cursor: progress; }
+.botao[aria-busy="true"]::after {
+  content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.08em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: girar .8s linear infinite;
+}
+/* quem pede menos movimento no aparelho não vê giro, brilho nem deslize */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
 /* pular para o conteúdo: só aparece com o foco do teclado */
 .pular { position: absolute; left: 8px; top: -60px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 14px; border-radius: 10px; text-decoration: none; font-weight: 700; }
 .pular:focus { top: 8px; }

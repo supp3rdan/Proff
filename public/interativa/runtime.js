@@ -617,6 +617,7 @@
     atualizarPlacar();
   }
   function festa() {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return; // só decoração: a mensagem já aparece no placar
     const camada = el('div', { classe: 'festa' });
     for (let i = 0; i < 40; i++) {
       const s = el('span', { texto: ['🎉', '⭐', '✨', '🏆', 'π'][i % 5] });

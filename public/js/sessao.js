@@ -2,7 +2,7 @@
 // No modo de demonstração (DB_MEMORIA=1), o login é só um e-mail, sem senha.
 
 import { get, post, definirToken, quandoDeslogar } from './api.js?v=__VERSAO__';
-import { el, $, substituir, campo, botao, aviso, janela } from './ui.js?v=__VERSAO__';
+import { el, $, substituir, campo, botao, ocupado, aviso, janela } from './ui.js?v=__VERSAO__';
 import { criarControleDeErros } from '../core/assincrono.js?v=__VERSAO__';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -93,7 +93,7 @@ export function abrirDefinirSenha(titulo = 'Definir senha') {
   const j = janela(titulo, [campo('Nova senha', nova), campo('Repita a senha', repetir), msg], {
     acoes: [
       botao('Cancelar', () => j.fechar()),
-      botao('Salvar senha', async () => {
+      botao('Salvar senha', ocupado('Salvando…', async () => {
         try {
           if (nova.value.length < 6) throw new Error('Use pelo menos 6 caracteres.');
           if (nova.value !== repetir.value) throw new Error('As senhas não são iguais.');
@@ -105,7 +105,7 @@ export function abrirDefinirSenha(titulo = 'Definir senha') {
           msg.textContent = erro.message;
           msg.className = 'erro';
         }
-      }, 'botao botao-primario'),
+      }), 'botao botao-primario'),
     ],
   });
 }

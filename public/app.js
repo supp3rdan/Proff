@@ -2,7 +2,7 @@
 // Navegação por rotas no endereço (#/aulas, #/aula/<id>, ...).
 
 import { iniciarSessao, telaLogin, sair, sessao, nomeUsuario, abrirDefinirSenha } from './js/sessao.js?v=__VERSAO__';
-import { el, $, substituir, botao, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
+import { el, $, substituir, botao, ocupado, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
 import { get } from './js/api.js?v=__VERSAO__';
 import { seloDeUso } from './core/texto.js?v=__VERSAO__';
 import { telaAula } from './js/views/aula.js?v=__VERSAO__';
@@ -49,7 +49,7 @@ function desenharMenu() {
     el('div', { classe: 'usuario' }, [
       el('span', { classe: 'meta', texto: nomeUsuario() }),
       sessao.supabase ? botao('Senha', () => abrirDefinirSenha(), 'botao botao-pequeno') : null,
-      botao('Sair', async () => { await sair(); history.replaceState(null, '', '#/aulas'); rotear(); }, 'botao botao-pequeno'),
+      botao('Sair', ocupado('Saindo…', async () => { await sair(); history.replaceState(null, '', '#/aulas'); rotear(); }), 'botao botao-pequeno'),
     ])
   );
 }
