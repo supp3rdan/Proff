@@ -6,10 +6,8 @@ Atualizado em 30/12/2026. Regras e mapa: [`.claude/CLAUDE.md`](../.claude/CLAUDE
 - 14 matérias com plano, slides, avaliação com gabarito conferido e aula interativa; 883 habilidades oficiais da BNCC.
 - Planejamento bimestral e anual em .docx, turmas, painel, comunidade, provas A e B.
 - 23/12: discursivas e redações com sugestão da IA (texto colado), cartão-resposta lido pela câmera, avaliação montada do banco, imagens nos slides e etapas em paralelo. Não precisou de migração.
-- Migrações rodadas pelo dono no Supabase: até `20261212000000_uso_diario_manaus.sql` (a última).
-
-## Na branch, ainda fora da `main`
 - 30/12: percepção de velocidade (esqueletos, progresso com prazo, validação na hora, interface otimista, "Mais opções", últimas escolhas). Sem migração.
+- Migrações rodadas pelo dono no Supabase: até `20261212000000_uso_diario_manaus.sql` (a última).
 
 ## Testado só em simulação (confirmar no uso real)
 - Qualidade das notas sugeridas e do conteúdo: os testes usam IA simulada.
