@@ -2,7 +2,8 @@
 // No modo de demonstração (DB_MEMORIA=1), o login é só um e-mail, sem senha.
 
 import { get, post, definirToken, quandoDeslogar } from './api.js?v=__VERSAO__';
-import { el, $, substituir, campo, botao, aviso, janela } from './ui.js?v=__VERSAO__';
+import { el, $, substituir, campo, botao, ocupado, aviso, janela, conferirNaHora, conferirCampos } from './ui.js?v=__VERSAO__';
+import { normalizarEmail, regraEmail, regraSenha } from '../core/campos.js?v=__VERSAO__';
 import { criarControleDeErros } from '../core/assincrono.js?v=__VERSAO__';
 
 const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -93,10 +94,9 @@ export function abrirDefinirSenha(titulo = 'Definir senha') {
   const j = janela(titulo, [campo('Nova senha', nova), campo('Repita a senha', repetir), msg], {
     acoes: [
       botao('Cancelar', () => j.fechar()),
-      botao('Salvar senha', async () => {
+      botao('Salvar senha', ocupado('Salvando…', async () => {
+        if (!conferirCampos(conferidorNova, conferidorRepetir)) return;
         try {
-          if (nova.value.length < 6) throw new Error('Use pelo menos 6 caracteres.');
-          if (nova.value !== repetir.value) throw new Error('As senhas não são iguais.');
           const { error } = await sessao.supabase.auth.updateUser({ password: nova.value });
           if (error) throw traduzirErro(error);
           j.fechar();
@@ -105,9 +105,11 @@ export function abrirDefinirSenha(titulo = 'Definir senha') {
           msg.textContent = erro.message;
           msg.className = 'erro';
         }
-      }, 'botao botao-primario'),
+      }), 'botao botao-primario'),
     ],
   });
+  const conferidorNova = conferirNaHora(nova, regraSenha);
+  const conferidorRepetir = conferirNaHora(repetir, (v) => (v === nova.value ? '' : 'As senhas não são iguais.'));
 }
 
 /** Tela de login. */
@@ -129,10 +131,11 @@ export function telaLogin(alvo, aoEntrar) {
     if (enviando) return;
     mensagem.textContent = '';
     mensagem.className = 'dica';
-    email.value = email.value.trim();
+    // cada botão exige só o que usa: o link por e-mail e o "esqueci" não pedem senha
+    regraDaSenha = modo === 'criar' ? regraSenha : modo === 'senha' && !demo ? (v) => (v ? '' : 'Informe a senha (ou use "Entrar com link por e-mail").') : () => '';
+    if (!conferirCampos(campoEmail, campoSenha)) return;
     travar(true);
     try {
-      if (!email.value) throw new Error('Informe o e-mail.');
       if (demo) {
         const r = await post('login-demo', { email: email.value });
         localStorage.setItem(CHAVE_DEMO, JSON.stringify(r));
@@ -154,9 +157,7 @@ export function telaLogin(alvo, aoEntrar) {
         mensagem.textContent = '📬 Enviamos um link para criar uma nova senha. Abra-o neste mesmo navegador (veja também o spam).';
         return;
       }
-      if (!senha.value) throw new Error('Informe a senha (ou use "Entrar com link por e-mail").');
       if (modo === 'criar') {
-        if (senha.value.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
         const { data, error } = await auth.signUp({ email: email.value, password: senha.value, options: { emailRedirectTo: redirectTo } });
         if (error) throw traduzirErro(error);
         // o Supabase não acusa erro quando o e-mail já existe: devolve um usuário sem identidades
@@ -196,6 +197,10 @@ export function telaLogin(alvo, aoEntrar) {
     mensagem,
     el('p', { classe: 'dica' }, [el('a', { href: 'conheca/', texto: 'Conheça o Proff: o que ele faz e como funciona' })]),
   ]);
+  form.noValidate = true; // as mensagens ficam junto do campo, em português
+  const campoEmail = conferirNaHora(email, regraEmail, { normalizar: normalizarEmail });
+  let regraDaSenha = () => ''; // a senha só é exigida pelo botão escolhido
+  const campoSenha = conferirNaHora(senha, (v) => regraDaSenha(v));
   form.addEventListener('submit', (e) => { e.preventDefault(); entrar('senha'); });
   substituir(alvo, form);
   // veio do botão "Criar conta grátis" da página de apresentação

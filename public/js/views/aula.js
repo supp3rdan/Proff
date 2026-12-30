@@ -5,11 +5,12 @@ import { get, post, patch, del } from '../api.js?v=__VERSAO__';
 import { acompanharTarefa } from '../sessao.js?v=__VERSAO__';
 import {
   el, $, substituir, botao, rotular, ocupado, aviso, janela, confirmar, perguntar, campo, seletor, NIVEIS, rotuloNivel,
-  renderizarMatematica, carregando, mostrarErro, rotuloAula, anexar,
+  renderizarMatematica, esqueleto, andamentoDaTarefa, esperaComPrazo, mostrarErro, avisarDesfeito, conferirNaHora, conferirCampos, rotuloAula, anexar,
 } from '../ui.js?v=__VERSAO__';
 import { parteDisponivel, nomeMateria, rotuloSerie, etapaDaSerie, MATERIA_PADRAO, materiaPorId, etapaPorId } from '../../core/catalogo.js?v=__VERSAO__';
+import { criarOtimista } from '../../core/assincrono.js?v=__VERSAO__';
+import { formatarDataDigitada, normalizarData, regraTexto } from '../../core/campos.js?v=__VERSAO__';
 import { contagem, plural } from '../../core/texto.js?v=__VERSAO__';
-import { progressoDaTarefa } from '../../core/assincrono.js?v=__VERSAO__';
 import { nomeDeArquivoSeguro, guardarSlides } from '../../core/arquivos.js?v=__VERSAO__';
 import { validarEdicaoDeQuestao } from '../../core/validadores.js?v=__VERSAO__';
 import { resumoDaCorrecao, corrigirLote, textoDaCaixaDeCorrecao, perdasAoMudarGabarito, CORTE_REFORCO } from '../../core/correcao.js?v=__VERSAO__';
@@ -43,7 +44,7 @@ const hojeEmManaus = () => new Date(Date.now() - 4 * 3600 * 1000).toISOString().
 
 export async function telaAula(alvo, aulaId, ctx) {
   const t = { aula: null, tarefas: [], avaliacoes: [], aba: ctx.aba || 'plano', paradas: [], turmas: [], html: null, versao: 'original' };
-  substituir(alvo, carregando());
+  substituir(alvo, esqueleto('aula', 1, 'Abrindo a aula…'));
 
   async function recarregar() {
     const r = await get(`aulas/${aulaId}`);
@@ -51,10 +52,10 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   try {
-    await recarregar();
-    t.turmas = (await get('turmas')).turmas;
+    const [, { turmas }] = await Promise.all([recarregar(), get('turmas')]);
+    t.turmas = turmas;
   } catch (erro) {
-    return mostrarErro(alvo, erro);
+    return mostrarErro(alvo, erro, ctx.recarregar);
   }
 
   const estado = () => t.aula.estado || {};
@@ -72,6 +73,8 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   // ---------- estrutura da tela ----------
   const progresso = el('div', { classe: 'progresso-aula' });
+  // o leitor de tela ouve só a mudança de etapa (a caixa de progresso é redesenhada inteira)
+  const anuncio = el('p', { classe: 'so-leitor', role: 'status' });
   const conteudo = el('div', { classe: 'painel cartao' });
   const abas = el('nav', { classe: 'abas', role: 'tablist', 'aria-label': 'Partes da aula' });
   // no celular, as 7 abas viram uma lista de escolha (não cabem na largura)
@@ -100,6 +103,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       ]),
       el('p', { classe: 'aviso aviso-ia', role: 'note', texto: AVISO_IA }),
       progresso,
+      anuncio,
       abas,
       abasCelular,
       conteudo
@@ -111,21 +115,27 @@ export async function telaAula(alvo, aulaId, ctx) {
 
   function seletorTurma() {
     const s = seletor([['', 'Sem turma'], ...t.turmas.map((x) => [x.id, x.nome])], t.aula.turma_id);
-    s.addEventListener('change', () => salvarCampos({ turma_id: s.value || null }));
-    return s;
+    return salvarNaHora(s, 'turma_id', 'A turma não foi salva.');
   }
   function seletorBimestre() {
     const s = seletor([['', '—'], ['1', '1º'], ['2', '2º'], ['3', '3º'], ['4', '4º']], t.aula.bimestre);
-    s.addEventListener('change', () => salvarCampos({ bimestre: s.value || null }));
-    return s;
+    return salvarNaHora(s, 'bimestre', 'O bimestre não foi salvo.');
   }
-  async function salvarCampos(campos) {
-    try {
-      t.aula = (await patch(`aulas/${t.aula.id}`, campos)).aula;
-      aviso('Salvo.');
-    } catch (erro) {
-      aviso(erro.message, 'erro');
-    }
+  /** A escolha vale na hora; se o servidor recusar, o seletor volta ao valor salvo. */
+  function salvarNaHora(s, nome, falhou) {
+    const escolha = criarOtimista({
+      inicial: s.value,
+      mostrar: (v) => { s.value = v; },
+      enviar: async (v) => {
+        const { aula } = await patch(`aulas/${t.aula.id}`, { [nome]: v || null });
+        t.aula[nome] = aula[nome]; // só este campo: o outro seletor pode estar salvando ao mesmo tempo
+        return v;
+      },
+      aoConfirmar: () => aviso('Salvo.'),
+      aoFalhar: avisarDesfeito(falhou),
+    });
+    s.addEventListener('change', () => escolha.definir(s.value));
+    return s;
   }
 
   function desenharAbas() {
@@ -145,16 +155,14 @@ export async function telaAula(alvo, aulaId, ctx) {
   function desenharProgresso() {
     const ativas = t.tarefas.filter((x) => ['pendente', 'rodando'].includes(x.status) || x._recente);
     if (!ativas.length) return substituir(progresso);
+    const etapaAtual = ativas.flatMap((x) => x.etapas).find((e) => e.situacao === 'gerando')?.rotulo;
+    if (etapaAtual && anuncio.textContent !== `Gerando: ${etapaAtual}`) anuncio.textContent = `Gerando: ${etapaAtual}`;
     substituir(progresso, ...ativas.map((tarefa) => {
-      const andamento = progressoDaTarefa(tarefa);
       const rodando = ['pendente', 'rodando'].includes(tarefa.status);
       return el('div', { classe: 'cartao' }, [
       el('strong', { texto: { plano: 'Gerando o plano de aula', slides: 'Gerando os slides', prova: 'Gerando a avaliação', interativa: 'Gerando a aula interativa' }[tarefa.tipo] }),
       // progresso real (etapas concluídas) e tempo estimado pela média das etapas já feitas
-      rodando && andamento.total ? el('div', { classe: 'andamento' }, [
-        el('progress', { max: String(andamento.total), value: String(andamento.feitas), 'aria-label': `Progresso: ${andamento.feitas} de ${andamento.total} etapas` }),
-        el('span', { classe: 'meta', texto: andamento.texto }),
-      ]) : null,
+      rodando && tarefa.etapas.length ? andamentoDaTarefa(tarefa) : null,
       el('p', { classe: 'dica', texto: 'Pode fechar ou sair desta tela: a geração continua no servidor.' }),
       el('ol', { classe: 'progresso' }, tarefa.etapas.map((e) => el('li', { 'data-situacao': e.situacao }, [
         document.createTextNode(e.rotulo),
@@ -166,9 +174,13 @@ export async function telaAula(alvo, aulaId, ctx) {
     ]);
     }));
   }
-  // o tempo estimado anda sozinho entre uma atualização e outra da tarefa
-  const relogio = setInterval(() => { if (t.tarefas.some((x) => ['pendente', 'rodando'].includes(x.status))) desenharProgresso(); }, 10000);
-  t.paradas.push(() => clearInterval(relogio));
+  /** Espera de um pedido só (refazer slide, trocar questão): aviso com prazo dentro do próprio item. Devolve quem o tira. */
+  function esperarEm(item, texto) {
+    const espera = esperaComPrazo(texto, 20);
+    item?.setAttribute('aria-busy', 'true');
+    item?.append(espera);
+    return () => { espera.remove(); item?.removeAttribute('aria-busy'); };
+  }
 
   function acompanhar(tarefa) {
     t.tarefas = [...t.tarefas.filter((x) => x.id !== tarefa.id), tarefa];
@@ -237,6 +249,11 @@ export async function telaAula(alvo, aulaId, ctx) {
     const professor = entrada(c.professor, 80);
     const turma = entrada(c.turma, 40);
     const data = entrada(c.data, 20);
+    // aceita 30122026, 30-12-26 ou 2026-12-30; texto livre ("___/___") continua valendo
+    data.addEventListener('input', (e) => {
+      if (!e.inputType?.startsWith('delete') && data.selectionStart === data.value.length) data.value = formatarDataDigitada(data.value);
+    });
+    data.addEventListener('blur', () => { data.value = normalizarData(data.value); });
     const j = janela('Cabeçalho para impressão', [
       el('p', { classe: 'dica', texto: 'Aparece no plano, na avaliação e no gabarito impressos. Fica salvo só neste navegador.' }),
       campo('Escola', escola),
@@ -245,7 +262,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Data', data, `Em branco: a data de hoje (${hojeEmManaus()}).`),
     ], {
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', () => {
-        localStorage.setItem(CHAVE_CABECALHO, JSON.stringify({ escola: escola.value.trim(), professor: professor.value.trim(), turma: turma.value.trim(), data: data.value.trim() }));
+        localStorage.setItem(CHAVE_CABECALHO, JSON.stringify({ escola: escola.value.trim(), professor: professor.value.trim(), turma: turma.value.trim(), data: normalizarData(data.value) }));
         j.fechar();
         desenharAba();
       }, 'botao botao-primario')],
@@ -258,23 +275,31 @@ export async function telaAula(alvo, aulaId, ctx) {
   }
 
   function avaliar(parte) {
-    const atual = t.avaliacoes.find((a) => a.parte === parte)?.nota;
-    const enviar = async (nota) => {
+    const salva = t.avaliacoes.find((a) => a.parte === parte);
+    const botoes = [[1, '👍', 'Gostei deste conteúdo'], [-1, '👎', 'Não gostei deste conteúdo']].map(([nota, icone, nome]) => ({ nota, nome, b: botao(icone, () => dar(nota), 'botao-icone') }));
+    const mostrar = (a) => botoes.forEach(({ nota, nome, b }) => {
+      b.classList.toggle('marcado', a?.nota === nota);
+      rotular(b, nome, a?.nota === nota);
+    });
+    // marca na hora, sem redesenhar a aba; o "obrigado" só sai quando o servidor confirma
+    const escolha = criarOtimista({
+      inicial: salva, mostrar,
+      enviar: async (a) => {
+        const { avaliacao } = await post(`aulas/${t.aula.id}/avaliar`, { parte, nota: a.nota, comentario: a.comentario });
+        t.avaliacoes = [...t.avaliacoes.filter((x) => x.parte !== parte), avaliacao];
+        return a;
+      },
+      aoConfirmar: () => aviso('Obrigado pela avaliação!'),
+      aoFalhar: avisarDesfeito('A avaliação não foi salva.'),
+    });
+    const dar = async (nota) => {
       const comentario = nota === -1 ? await perguntar('O que não ficou bom?', 'Conte rapidamente (opcional). Isso ajuda a melhorar as próximas aulas.', { textoOk: 'Enviar' }) : '';
-      if (comentario === null) return;
-      try {
-        const { avaliacao } = await post(`aulas/${t.aula.id}/avaliar`, { parte, nota, comentario });
-        t.avaliacoes = [...t.avaliacoes.filter((a) => a.parte !== parte), avaliacao];
-        aviso('Obrigado pela avaliação!');
-        desenharAba();
-      } catch (erro) {
-        aviso(erro.message, 'erro');
-      }
+      if (comentario !== null) escolha.definir({ nota, comentario });
     };
+    mostrar(salva);
     return el('div', { classe: 'avaliacao-conteudo' }, [
       el('span', { texto: 'Este conteúdo ficou bom?' }),
-      rotular(botao('👍', () => enviar(1), `botao-icone ${atual === 1 ? 'marcado' : ''}`), 'Gostei deste conteúdo', atual === 1),
-      rotular(botao('👎', () => enviar(-1), `botao-icone ${atual === -1 ? 'marcado' : ''}`), 'Não gostei deste conteúdo', atual === -1),
+      ...botoes.map((x) => x.b),
       el('small', { classe: 'dica', texto: 'Planos bem avaliados viram exemplo para as próximas aulas.' }),
     ]);
   }
@@ -385,6 +410,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     ], {
       larga: true,
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
+        if (!conferirCampos(conferirTitulo)) return;
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         const plano = {
           ...p, titulo: c.titulo.value.trim(), duracao: c.duracao.value.trim(), objetivos: separar(c.objetivos.value),
@@ -403,6 +429,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         }
       }), 'botao botao-primario')],
     });
+    const conferirTitulo = conferirNaHora(c.titulo, regraTexto('Dê um título ao plano.'));
   }
 
   // ---------- slides ----------
@@ -514,13 +541,14 @@ export async function telaAula(alvo, aulaId, ctx) {
   async function refazerSlide(i) {
     const pedido = await perguntar(`Refazer o slide ${i + 1}`, 'O que mudar? (opcional)', { placeholder: 'Ex.: usar um exemplo com dinheiro; deixar mais simples', textoOk: 'Refazer' });
     if (pedido === null) return;
-    aviso('Refazendo o slide…');
+    const terminar = esperarEm(conteudo.querySelectorAll('.miniatura')[i], 'Refazendo este slide…');
     try {
       const { slide } = await post(`aulas/${t.aula.id}/regerar-slide`, { indice: i, pedido });
       t.aula.estado.slides.slides[i] = slide;
       aviso('Slide refeito.');
       desenharAba();
     } catch (erro) {
+      terminar();
       aviso(erro.message, 'erro');
     }
   }
@@ -561,7 +589,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         // a data já vai no cabeçalho de impressão: aqui, só o que o aluno preenche
         el('div', { classe: 'linha-aluno' }, [el('span', { texto: 'Nome: ' }), el('span', { texto: 'Nº:' })]),
         paragrafo(prova.instrucoes),
-        el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao' }, [
+        el('ol', { classe: 'questoes' }, questoesDaVersao().map((q) => el('li', { classe: 'questao', 'data-questao': q.numero }, [
           el('p', { texto: q.enunciado }),
           q.alternativas?.length ? el('ol', { classe: 'alternativas', type: 'A' }, q.alternativas.map((x) => el('li', { texto: x }))) : el('div', { classe: 'espaco-resposta' }),
           original ? el('div', { classe: 'acoes-questao' }, [botao('✏️ Editar', () => editarQuestao(q.numero), 'botao botao-pequeno'), botao('🔄 Trocar', ocupado('Trocando…', () => trocarQuestao(q.numero)), 'botao botao-pequeno')]) : null,
@@ -581,6 +609,9 @@ export async function telaAula(alvo, aulaId, ctx) {
     const resposta = el('input', { value: q.resposta || '' });
     const resolucao = el('textarea', { rows: 4 });
     resolucao.value = (q.resolucao || []).join('\n');
+    // uma regra só (validarEdicaoDeQuestao): cada mensagem aparece no campo a que se refere
+    const lerEdicao = () => validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: alternativas.value.split('\n') });
+    const erroDe = (inicio) => () => lerEdicao().erros.find((x) => inicio.test(x)) || '';
     const j = janela(`Editar questão ${numero}`, [
       campo('Enunciado', enunciado),
       q.tipo === 'multipla' ? campo('Alternativas (uma por linha, de A a E)', alternativas) : null,
@@ -591,8 +622,8 @@ export async function telaAula(alvo, aulaId, ctx) {
       acoes: [botao('Cancelar', () => j.fechar()), botao('Salvar', ocupado('Salvando…', async () => {
         const separar = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
         // confere no navegador antes do PATCH: texto vazio, alternativas e letra da resposta
-        const { erros, questao } = validarEdicaoDeQuestao({ tipo: q.tipo, enunciado: enunciado.value, resposta: resposta.value, alternativas: separar(alternativas.value) });
-        if (erros.length) return aviso(erros[0], 'erro');
+        const { questao } = lerEdicao();
+        if (!conferirCampos(...conferidores)) return;
         // a edição muda o gabarito: versões A/B e a correção em lote já feitas deixam de valer (o servidor as apaga)
         const perde = perdasDoGabarito();
         if (perde.length && !(await confirmar(`Salvar esta edição apaga ${perde.join(' e ')} desta avaliação. Depois você pode criar as versões e corrigir de novo. Continuar?`, 'Salvar e apagar'))) return;
@@ -607,6 +638,11 @@ export async function telaAula(alvo, aulaId, ctx) {
         }
       }), 'botao botao-primario')],
     });
+    const conferidores = [
+      conferirNaHora(enunciado, erroDe(/enunciado/)),
+      ...(q.tipo === 'multipla' ? [conferirNaHora(alternativas, erroDe(/^(Uma questão|Use no máximo)/))] : []),
+      conferirNaHora(resposta, erroDe(/^A resposta/)),
+    ];
   }
 
   /** O que uma mudança no gabarito apaga (o servidor apaga junto): versões A/B e a correção em lote. */
@@ -618,7 +654,7 @@ export async function telaAula(alvo, aulaId, ctx) {
     if (!(await confirmarPerdas(perdasDoGabarito(), 'Trocar a questão'))) return;
     const pedido = await perguntar(`Trocar a questão ${numero}`, 'Algum pedido? (opcional)', { placeholder: 'Ex.: mais fácil; contextualizada com esportes', textoOk: 'Trocar' });
     if (pedido === null) return;
-    aviso('Criando outra questão…');
+    const terminar = esperarEm(conteudo.querySelector(`[data-questao="${numero}"]`), 'Criando outra questão…');
     try {
       const { questao } = await post(`aulas/${t.aula.id}/regerar-questao`, { numero, pedido });
       const lista_ = t.aula.estado.prova.questoes;
@@ -629,6 +665,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       aviso('Questão trocada. Confira a resposta no gabarito.');
       desenharAba();
     } catch (erro) {
+      terminar();
       aviso(erro.message, 'erro');
     }
   }
@@ -782,8 +819,8 @@ export async function telaAula(alvo, aulaId, ctx) {
       campo('Respostas da turma', caixa),
       errosDaTentativa,
       barraAcoes(
-        botao('Corrigir', () => corrigir(caixa.value), 'botao botao-primario'),
-        e.correcao?.alunos?.length ? botao('Apagar correção', async () => { if (await confirmar('Apagar a correção da múltipla escolha desta avaliação?', 'Apagar')) corrigir(''); }) : null,
+        botao('Corrigir', ocupado('Corrigindo…', () => corrigir(caixa.value)), 'botao botao-primario'),
+        e.correcao?.alunos?.length ? botao('Apagar correção', ocupado('Apagando…', async () => { if (await confirmar('Apagar a correção da múltipla escolha desta avaliação?', 'Apagar')) await corrigir(''); })) : null,
       ),
       blocoCartao(contexto, caixa),
     );
@@ -819,7 +856,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       el('h3', { texto: 'Sugestões de reforço' }),
       el('ul', {}, r.sugestoes.map((s) => el('li', { texto: s }))),
       r.porHabilidade.some((h) => h.percentual != null && h.percentual < CORTE_REFORCO) && t.aula.nivel !== 'reforco'
-        ? barraAcoes(botao('Criar versão de reforço desta aula', async () => {
+        ? barraAcoes(botao('Criar versão de reforço desta aula', ocupado('Criando…', async () => {
           try {
             const { aula } = await post(`aulas/${t.aula.id}/duplicar`, { nivel: 'reforco' });
             aviso('Versão de reforço criada: o plano está sendo gerado.');
@@ -827,7 +864,7 @@ export async function telaAula(alvo, aulaId, ctx) {
           } catch (erro) {
             aviso(erro.message, 'erro');
           }
-        }, 'botao botao-primario'))
+        }), 'botao botao-primario'))
         : null,
       el('h3', { texto: 'Por questão' }),
       el('table', { classe: 'tabela' }, [
@@ -853,8 +890,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     const gerando = ativa('interativa');
     conteudo.append(barraAcoes(
       e.slides && !gerando ? botao(pronta ? 'Gerar de novo' : iniciada ? 'Gerar partes que faltam' : 'Gerar aula interativa', ocupado('Iniciando…', () => gerar('interativa', pronta)), pronta ? 'botao' : 'botao botao-primario') : null,
-      pronta ? botao('Abrir em nova aba', abrirInterativa, 'botao botao-primario') : null,
-      pronta ? botao('Baixar .html', baixarInterativa) : null,
+      pronta ? botao('Abrir em nova aba', ocupado('Abrindo…', abrirInterativa), 'botao botao-primario') : null,
+      pronta ? botao('Baixar .html', ocupado('Preparando…', () => baixarInterativa().catch((erro) => aviso(erro.message, 'erro')))) : null,
     ));
     if (!pronta) {
       conteudo.append(vazio(!e.slides ? 'Gere o plano e os slides primeiro: a aula interativa é feita a partir deles.' : gerando ? 'A aula interativa está sendo gerada…' : 'Uma página com a aula em formato de artigo, gráficos que o aluno pode mexer e joguinhos para fixar o assunto.'));
@@ -862,13 +899,25 @@ export async function telaAula(alvo, aulaId, ctx) {
     }
     conteudo.append(caixaCompartilhar(), avaliar('interativa'));
     const previa = el('iframe', { classe: 'previa-interativa', title: 'Prévia da aula interativa', sandbox: 'allow-scripts allow-popups' });
-    conteudo.append(previa);
-    htmlInterativa().then((h) => (previa.srcdoc = h)).catch((erro) => aviso(erro.message, 'erro'));
+    const espera = esqueleto('painel', 1, 'Montando a prévia…');
+    const moldura = el('div', { classe: 'moldura-previa' }, [previa, espera]);
+    conteudo.append(moldura);
+    htmlInterativa().then((h) => {
+      previa.addEventListener('load', () => espera.remove(), { once: true });
+      previa.srcdoc = h;
+    }).catch((erro) => mostrarErro(moldura, erro, desenharAba));
   }
 
   async function abrirInterativa() {
     const janelaNova = window.open('', '_blank');
-    const url = URL.createObjectURL(new Blob([await htmlInterativa()], { type: 'text/html' }));
+    let html;
+    try {
+      html = await htmlInterativa();
+    } catch (erro) {
+      janelaNova?.close(); // sem isto sobrava uma aba em branco
+      return aviso(erro.message, 'erro');
+    }
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     if (janelaNova) janelaNova.location.href = url;
     else location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -888,7 +937,11 @@ export async function telaAula(alvo, aulaId, ctx) {
     const link = a.slug ? `${location.origin}/a/${a.slug}` : '';
     const alternarPublica = el('input', { type: 'checkbox', checked: a.publica ? 'checked' : null });
     const alternarComunidade = el('input', { type: 'checkbox', checked: a.comunidade ? 'checked' : null });
+    // aqui NÃO há otimismo: publicar expõe a aula a outras pessoas e o link nasce no servidor
     const publicar = async (campos) => {
+      alternarPublica.disabled = true;
+      alternarComunidade.disabled = true;
+      publicando.hidden = false;
       try {
         t.aula = (await post(`aulas/${a.id}/publicar`, campos)).aula;
         aviso('Atualizado.');
@@ -900,6 +953,8 @@ export async function telaAula(alvo, aulaId, ctx) {
     };
     alternarPublica.addEventListener('change', () => publicar({ publica: alternarPublica.checked }));
     alternarComunidade.addEventListener('change', () => publicar({ comunidade: alternarComunidade.checked }));
+
+    const publicando = el('p', { classe: 'dica', role: 'status', hidden: 'hidden', texto: 'Salvando o compartilhamento…' });
 
     const qr = el('canvas', { classe: 'qr', width: 220, height: 220, 'aria-label': 'QR Code do link da aula' });
     const qrPronto = a.publica && link ? desenharQr(qr, link) : Promise.resolve(false); // resolve true quando o QR foi desenhado
@@ -926,6 +981,7 @@ export async function telaAula(alvo, aulaId, ctx) {
         qr,
       ]) : null,
       el('label', { classe: 'opcao' }, [alternarComunidade, el('strong', { texto: 'Compartilhar na comunidade' }), el('span', { classe: 'dica', texto: ' (outros professores podem ver, curtir e usar esta aula)' })]),
+      publicando,
     ]);
   }
 
@@ -963,7 +1019,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       conteudo.append(vazio('Ative o "Link para os alunos" na aba Aula interativa. Quando os alunos terminarem os jogos, os resultados aparecem aqui.'));
       return;
     }
-    const area = el('div', {}, carregando());
+    const area = el('div', {}, esqueleto('painel', 1, 'Carregando os resultados…'));
     conteudo.append(area);
     try {
       const r = await get(`aulas/${t.aula.id}/resultados`);
@@ -986,7 +1042,7 @@ export async function telaAula(alvo, aulaId, ctx) {
       );
       renderizarMatematica(area);
     } catch (erro) {
-      mostrarErro(area, erro);
+      mostrarErro(area, erro, desenharAba);
     }
   }
 

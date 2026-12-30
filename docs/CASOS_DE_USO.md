@@ -125,6 +125,9 @@ flowchart LR
 | RN22 | Discursivas e redações: a IA só sugere. A nota entra no desempenho depois que o professor aceita, valendo até 1 acerto. Nível fora da lista fica sem nota; possível zero nunca é aplicado sozinho; o nome do aluno não é enviado à IA | `public/core/discursivas.js`, `sugerirCorrecao` (`public/core/gerador.js`) |
 | RN23 | Imagem no slide: do Wikimedia Commons só com licença livre e autor informado; a enviada exige crédito. O crédito acompanha a imagem na tela e no .pptx | `public/core/imagens.js`, `PATCH /v1/aulas/:id` |
 | RN24 | Aula copiada (comunidade ou duplicada) começa sem correção: dados de alunos não são copiados | `api/r.js` |
+| RN25 | Só escolhas reversíveis (curtir, 👍/👎, turma e bimestre da aula) aparecem antes da resposta do servidor; se falhar, a tela volta e avisa. Publicar, excluir e notas esperam a confirmação | `criarOtimista` (`public/core/assincrono.js`) |
+| RN26 | Campos aceitam qualquer formato (e-mail, código BNCC, data, números) e mostram o erro junto do campo; o servidor confere de novo | `public/core/campos.js`, `conferirNaHora` (`ui.js`), `lib/validacao.js` |
+| RN27 | Nova aula e planejamento abrem na última série e matéria usadas (por professor, só neste navegador); o planejamento, no bimestre do mês. As opções secundárias ficam em "Mais opções", com o que está valendo no resumo | `public/core/preferencias.js`, `maisOpcoes` (`ui.js`) |
 
 ## 4. Especificação dos casos de uso
 

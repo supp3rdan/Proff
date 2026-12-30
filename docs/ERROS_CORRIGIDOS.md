@@ -52,6 +52,10 @@ Bug novo com causa "de armadilha" vira uma linha: sintoma, causa e regra.
 | Etapas em paralelo apagariam o trabalho uma da outra | cada gravação leva o `estado` inteiro | gravar só por `naFila` (`criarFila`); etapa nova só entra em `EM_PARALELO` se não depender das outras |
 | Leitor achava um "cartão" falso formado por bolinhas pintadas | quadrados e círculos pintados se parecem | tamanho dos cantos + marca de orientação conferidos; o que está dentro de um cartão lido sai da busca |
 | "1 criadas" | plural fixo | `contagem()` de `texto.js` |
+| Turma/bimestre da aula mostravam a escolha que o servidor recusou | o `<select>` não voltava | `criarOtimista` (`assincrono.js`): desfaz, avisa e oferece "Tentar de novo" |
+| Tempo estimado crescia enquanto uma etapa demorava e nunca dizia que estourou | média incluía o tempo parado | `estimarEspera` desconta o tempo desde a última etapa; ao estourar, a frase muda |
+| Resposta atrasada de uma tela sobrescrevia a tela seguinte | todas desenhavam na mesma `<main>` | `rotear()` dá um contêiner por navegação e descarta o antigo |
+| Aviso novo cobria o anterior (e o botão dele) | todo `.toast` fixo no mesmo canto | pilha `.toasts` |
 
 ## Armadilhas
 

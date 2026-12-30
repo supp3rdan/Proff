@@ -44,7 +44,7 @@ main { max-width: 1040px; margin: 0 auto; padding: 0 16px 48px; }
 /* cartões e formulário */
 .cartao { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; }
 
-.formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: end; }
+.formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: start; }
 .campo { display: flex; flex-direction: column; gap: 6px; }
 .campo-inteiro { grid-column: 1 / -1; }
 label { font-weight: 600; font-size: .95rem; }
@@ -76,6 +76,8 @@ textarea { resize: vertical; }
 .progresso .detalhe { color: var(--suave); font-size: .85rem; }
 @keyframes girar { to { transform: rotate(360deg); } }
 
+.erro-campo { color: var(--vermelho); font-weight: 600; font-size: .88rem; }
+[aria-invalid="true"] { border-color: var(--vermelho); box-shadow: 0 0 0 1px var(--vermelho); }
 .erro { color: var(--vermelho); background: #fdecea; padding: 12px 14px; border-radius: 8px; }
 
 /* abas */
@@ -282,8 +284,11 @@ a.cartao-aula:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(3
 .modal-acoes { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--borda); }
 
 /* avisos rápidos */
-.toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); transition: opacity .4s, transform .4s; max-width: min(420px, calc(100vw - 32px)); }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; justify-items: end; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; background: var(--azul); color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); transition: opacity .4s, transform .4s; max-width: min(420px, calc(100vw - 32px)); }
 .toast-erro { background: var(--vermelho); }
+.toast:has(.botao) { display: flex; align-items: center; gap: 12px; }
+.toast .botao { margin: 0; flex: none; color: var(--vermelho); border-color: #fff; }
 .toast.saindo { opacity: 0; transform: translateY(8px); }
 
 /* impressão: só o documento escolhido (plano, prova ou gabarito) */
@@ -365,6 +370,59 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--azul); outline-off
 #app textarea { width: 100%; font-family: ui-monospace, monospace; }
 .bimestre-anual { margin-top: 16px; }
 .bimestre-anual > .titulo-tela h2 { margin: 0; }
+
+/* todo toque responde na hora: estado pressionado (sem esperar o servidor) e anel girando no botão ocupado */
+button, a, label, summary, select { touch-action: manipulation; }
+.botao, .botao-icone, .aba { transition: transform .08s, background .12s; }
+.botao:active:not(:disabled), .botao-icone:active:not(:disabled), .aba:active, .opcao-imagem:active:not(:disabled) { transform: scale(.97); }
+.botao:active:not(:disabled), .botao-icone:active:not(:disabled) { background: #d6e4f0; }
+.botao-primario:active:not(:disabled) { background: #102c46; }
+.botao-perigo:active:not(:disabled) { background: #f9d4d0; }
+a.cartao-aula:active { transform: scale(.99); border-color: var(--azul); }
+.menu-principal a:active, .habilidade-opcao:active, .opcao-materia:active { background: #d6e4f0; color: var(--azul); }
+.botao[aria-busy="true"] { opacity: .8; cursor: progress; }
+.botao[aria-busy="true"]::after {
+  content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.08em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: girar .8s linear infinite;
+}
+/* opções secundárias recolhidas (nova aula, banco) */
+.mais-opcoes { border: 1px solid var(--borda); border-radius: 10px; background: var(--fundo); }
+.mais-opcoes > summary { cursor: pointer; padding: 10px 14px; min-height: 44px; color: var(--azul); }
+.mais-opcoes > summary .dica { display: block; }
+.mais-opcoes-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; padding: 4px 14px 14px; }
+.filtros .mais-opcoes { grid-column: 1 / -1; }
+
+/* espera de um pedido só, dentro do item que está sendo refeito */
+.espera { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--azul-claro); color: var(--azul); font-size: .9rem; }
+.miniatura[aria-busy="true"] .miniatura-slide, .questao[aria-busy="true"] > :not(.espera) { opacity: .5; }
+.parciais { margin: 8px 0; padding-left: 20px; }
+
+/* esqueletos: mesma forma da tela final; só aparecem se a resposta demorar mais de 0,15 s (sem piscar) */
+.so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.esqueleto { animation: aparecer .2s .15s both; }
+.grade-cartoes > .esqueleto { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: 14px; }
+.lista-habilidades > .esqueleto { display: grid; gap: 6px; }
+.osso { display: block; height: .95em; margin: 8px 0; border-radius: 6px; background: linear-gradient(90deg, #e6ecf2 25%, #f3f6f9 50%, #e6ecf2 75%) 0 0 / 200% 100%; animation: brilho 1.4s linear infinite; }
+.osso-curto { width: 35%; }
+.osso-medio { width: 65%; }
+.osso-titulo { width: 80%; max-width: 420px; height: 1.4em; }
+.osso-chips { height: 1.6em; }
+.osso-bloco { height: 140px; }
+.osso-faixa { height: 44px; margin: 12px 0 24px; }
+.osso-coluna { flex: 1; }
+.osso-pagina { min-height: 50vh; }
+.osso-caixa { border: 1px solid var(--borda); border-radius: 8px; padding: 8px 10px; }
+.osso-caixa .osso { margin: 4px 0; }
+@keyframes brilho { to { background-position: -200% 0; } }
+@keyframes aparecer { from { opacity: 0; } }
+.grade-cartoes, .lista-questoes { transition: opacity .15s; }
+[aria-busy="true"]:is(.grade-cartoes, .lista-questoes) { opacity: .55; }
+.moldura-previa { position: relative; }
+.moldura-previa > .esqueleto { position: absolute; inset: 0; padding: 20px; background: #fff; border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; }
+/* quem pede menos movimento no aparelho não vê giro, brilho nem deslize */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 
 /* pular para o conteúdo: só aparece com o foco do teclado */
 .pular { position: absolute; left: 8px; top: -60px; z-index: 50; background: var(--azul); color: #fff; padding: 10px 14px; border-radius: 10px; text-decoration: none; font-weight: 700; }

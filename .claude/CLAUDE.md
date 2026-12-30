@@ -21,7 +21,7 @@ Arquivos grandes: não abrir inteiros, usar `grep -n` e ler o trecho. São eles:
 npm ci && pip install -r requirements.txt
 npm run demo                 # sem Supabase nem IA → http://localhost:3000
 npm test                     # o mesmo da CI (~1 min): test/*.test.js + Python
-node --test test/<arquivo>.test.js      # unidade | api | novidades | novidades-api
+node --test test/<arquivo>.test.js      # unidade | percepcao | api | novidades | novidades-api
 NODE_PATH=$(npm root -g) npm run e2e    # navegador (Playwright global), fora da CI; E2E_FOTOS=/pasta salva capturas
 node --check <arquivo.js>    # não há lint nem typecheck
 ```
@@ -52,7 +52,7 @@ Navegador (`public/app.js`, rotas `#/…`) → `/v1/<rota>` → `api/r.js` (úni
 - Toda função de `db` tem versão Supabase **e** memória, e toda consulta filtra `professor_id`.
 - `public/core/*`: sem DOM e sem `node:*`. DOM só com `el()`/`textContent`, **nunca `innerHTML`**; filho opcional com `anexar()` (`append(null)` escreve "null").
 - Todo import ou link em `public/` leva `?v=__VERSAO__` (exceto `public/conheca/`).
-- Botão assíncrono usa `ocupado()`; ícone sozinho usa `rotular()`; perda de dados pede confirmação (`confirmarPerdas`).
+- Botão assíncrono usa `ocupado()`; carregamento usa `esqueleto()`/`listaCarregando()`; espera longa usa `andamentoDaTarefa()`/`esperaComPrazo()`; campo usa `conferirNaHora()`; ícone sozinho usa `rotular()`; perda de dados pede confirmação (`confirmarPerdas`).
 - Tarefa de IA nova: atualizar `mock.js`, senão o demo e os testes quebram. Nunca fixar um único modelo.
 - Etapa nova só entra em `EM_PARALELO` se não depender das outras; gravar `estado` na fila (`naFila`).
 - IA nunca decide nota nem corrige fato sozinha: sugere, o código confere e o professor aceita. Nome de aluno não vai à IA; texto de aluno usa `sigiloso: true` (fora do cache) e nunca é copiado para outra aula.

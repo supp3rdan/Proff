@@ -33,7 +33,15 @@
   <nav id="menu" class="barra-menu" aria-label="Menu principal e conta"></nav>
 
   <!-- sem aria-live aqui: a tela inteira seria lida de novo a cada atualização; os avisos usam role="status" -->
-  <main id="app" tabindex="-1"></main>
+  <main id="app" tabindex="-1">
+    <!-- esqueleto da primeira carga (até o login ser conferido); o app.js troca pela tela -->
+    <div class="esqueleto" role="status">
+      <span class="so-leitor">Abrindo o Proff…</span>
+      <div class="cartao osso-pagina" aria-hidden="true">
+        <span class="osso osso-titulo"></span><span class="osso osso-medio"></span><span class="osso"></span><span class="osso"></span><span class="osso osso-bloco"></span>
+      </div>
+    </div>
+  </main>
 
   <footer class="rodape">
     Conteúdo gerado por IA. Revise antes de usar em sala. · <a href="conheca/">Conheça o Proff</a> · <a href="chaves.html">Configuração e chaves de API</a>

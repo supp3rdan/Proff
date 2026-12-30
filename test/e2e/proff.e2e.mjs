@@ -67,8 +67,12 @@ async function novaAula(p, { etapa, serie, materia, assunto, habilidade }) {
   await controle(p, 'Etapa').selectOption(etapa);
   await controle(p, 'Série').selectOption(serie);
   await controle(p, 'Matéria').selectOption(materia);
-  await p.waitForSelector('.habilidade-opcao, .lista-habilidades .vazio');
-  if (habilidade) await p.locator('.habilidade-opcao', { hasText: habilidade }).click();
+  if (habilidade) {
+    await p.locator('.mais-opcoes summary').click();
+    await p.locator('.habilidade-opcao', { hasText: habilidade }).click();
+    await p.locator('.mais-opcoes summary').click();
+    assert.match(await p.locator('.mais-opcoes summary').innerText(), new RegExp(`BNCC: ${habilidade}`), 'o resumo diz o que está valendo');
+  }
   await controle(p, 'Assunto').fill(assunto);
   await p.getByRole('button', { name: 'Gerar plano de aula' }).click();
   await p.waitForSelector('.documento h3', { timeout: 30000 });
@@ -463,6 +467,128 @@ test('celular (390 px): correção, banco e imagem sem rolagem lateral', { skip:
   await semRolagem('correcao');
   const baixos = await p.evaluate(() => [...document.querySelectorAll('.bloco-discursivas button, .bloco-cartao button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 44).map((b) => b.textContent));
   assert.deepEqual(baixos, [], 'alvos de toque');
+  await p.setViewportSize({ width: 1280, height: 900 });
+});
+
+// ---------- percepção de velocidade ----------
+/** Segura as respostas da API que casam com `url` por `ms` (rede lenta). Devolve quem desliga. */
+async function redeLenta(p, url, ms) {
+  const atrasar = async (rota) => { await new Promise((r) => setTimeout(r, ms)); await rota.continue().catch(() => {}); };
+  await p.route(url, atrasar);
+  return () => p.unroute(url, atrasar);
+}
+
+test('rede lenta: a tela abre na hora com esqueleto, o filtro não apaga a lista e a resposta atrasada não troca a tela', { skip: pular }, async () => {
+  const p = pagina;
+  await p.goto(`${base}/#/turmas`);
+  await p.waitForSelector('h1:text-is("Turmas")');
+  const normal = await redeLenta(p, /\/v1\/aulas/, 1200);
+  await p.evaluate(() => { location.hash = '#/aulas'; });
+  await p.waitForSelector('h1:text-is("Minhas aulas")', { timeout: 600 });
+  await p.waitForSelector('.grade-cartoes .esqueleto', { timeout: 600 });
+  await p.waitForTimeout(400); // o esqueleto só aparece depois de 0,15 s
+  await foto(p, 'esqueleto-aulas');
+  await p.waitForSelector('a.cartao-aula');
+  assert.equal(await p.locator('.esqueleto').count(), 0);
+  await controle(p, 'Buscar').fill('Função');
+  await p.waitForSelector('.grade-cartoes[aria-busy="true"] a.cartao-aula', { timeout: 1000 });
+  await p.waitForSelector('.grade-cartoes:not([aria-busy]) a.cartao-aula');
+  // abre a aula e desiste antes de ela chegar
+  await p.locator('a.cartao-aula').first().click();
+  await p.waitForSelector('.esqueleto-aula', { timeout: 600 });
+  await p.waitForTimeout(400);
+  await foto(p, 'esqueleto-aula');
+  await p.evaluate(() => { location.hash = '#/turmas'; });
+  await p.waitForTimeout(1600);
+  assert.equal(await p.locator('h1:text-is("Turmas")').count(), 1, 'continua em Turmas');
+  assert.equal(await p.locator('.cabecalho-aula').count(), 0);
+  await normal();
+});
+
+test('formulários: erro junto do campo, na hora; formatos livres; opções recolhidas com o padrão à vista', { skip: pular }, async () => {
+  const p = pagina;
+  await p.goto(`${base}/#/turmas`);
+  await p.getByRole('button', { name: 'Cadastrar turma' }).click();
+  const nome = controle(p, 'Nome da turma');
+  await p.waitForSelector('.erro-campo:text-is("Informe o nome da turma.")');
+  assert.equal(await nome.getAttribute('aria-invalid'), 'true');
+  assert.equal(await nome.evaluate((c) => c === document.activeElement), true, 'foco no campo com erro');
+  await nome.pressSequentially('7');
+  assert.equal(await p.locator('.erro-campo:visible').count(), 0, 'some ao digitar');
+  await nome.fill('7º B');
+  await controle(p, 'Ano letivo').fill('26');
+  await nome.focus();
+  await p.waitForSelector('.erro-campo:text-is("Informe um ano entre 2000 e 2100.")');
+  await foto(p, 'erro-no-campo');
+  await controle(p, 'Ano letivo').fill('ano 2.026');
+  await p.getByRole('button', { name: 'Cadastrar turma' }).click();
+  await p.waitForSelector('.cartao h3:text-is("7º B")');
+  assert.match(await p.locator('.cartao', { hasText: '7º B' }).last().innerText(), /2026/);
+
+  // nova aula: a última série e matéria voltam escolhidas; o opcional fica recolhido
+  await p.goto(`${base}/#/nova`);
+  assert.deepEqual([await controle(p, 'Série').inputValue(), await controle(p, 'Matéria').inputValue()], ['1', 'matematica']);
+  assert.match(await p.locator('.mais-opcoes summary').innerText(), /o Proff sugere as habilidades · nível Regular/);
+  await foto(p, 'nova-aula');
+  await p.locator('.mais-opcoes summary').click();
+  const filtro = controle(p, 'Filtrar habilidades');
+  await filtro.fill('em13 mat-302');
+  await p.waitForSelector('.habilidade-opcao:has-text("EM13MAT302")');
+  assert.equal(await p.locator('.habilidade-opcao').count(), 1);
+  await filtro.fill('funcoes');
+  assert.ok(await p.locator('.habilidade-opcao', { hasText: 'funções' }).count(), 'sem acento também acha');
+});
+
+test('mudança otimista: aparece na hora e, se o servidor falhar, volta com "Tentar de novo"', { skip: pular }, async () => {
+  const p = pagina;
+  await p.goto(`${base}/#/aulas`);
+  await p.locator('a.cartao-aula').first().click();
+  const gostei = p.getByRole('button', { name: 'Gostei deste conteúdo', exact: true });
+  await gostei.waitFor();
+  const falhar = async (rota) => { await new Promise((r) => setTimeout(r, 500)); await rota.fulfill({ status: 500, json: { erro: 'Servidor fora do ar.' } }); };
+  await p.route(/\/avaliar$/, falhar);
+  await gostei.click();
+  assert.equal(await gostei.getAttribute('aria-pressed'), 'true', 'marca antes da resposta');
+  await p.waitForSelector('.toast-erro:has-text("Desfizemos a mudança")');
+  assert.equal(await gostei.getAttribute('aria-pressed'), 'false', 'desfeita');
+  await foto(p, 'desfeito');
+  await p.unroute(/\/avaliar$/, falhar);
+  await p.getByRole('button', { name: 'Tentar de novo' }).click();
+  await p.waitForSelector('text=Obrigado pela avaliação!');
+  assert.equal(await gostei.getAttribute('aria-pressed'), 'true');
+
+  const bimestre = controle(p, 'Bimestre');
+  const antes = await bimestre.inputValue();
+  const recusar = (rota) => (rota.request().method() === 'PATCH' ? rota.fulfill({ status: 500, json: { erro: 'Falhou.' } }) : rota.continue());
+  await p.route(/\/v1\/aulas\/[\w-]+$/, recusar);
+  await bimestre.selectOption('3');
+  await p.waitForSelector('text=O bimestre não foi salvo.');
+  assert.equal(await bimestre.inputValue(), antes, 'o seletor mostra o que está salvo');
+  await p.unroute(/\/v1\/aulas\/[\w-]+$/, recusar);
+});
+
+test('espera com prazo ao refazer um slide; telas novas cabem no celular', { skip: pular }, async () => {
+  const p = pagina;
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.locator('.abas-celular select').selectOption('slides');
+  const normal = await redeLenta(p, /regerar-slide$/, 1500);
+  await p.getByRole('button', { name: /^Refazer slide/ }).first().click();
+  await p.getByRole('button', { name: 'Refazer', exact: true }).click();
+  await p.waitForSelector('.miniatura[aria-busy="true"] .espera:has-text("Refazendo este slide… faltam cerca de")');
+  await p.locator('.espera').scrollIntoViewIfNeeded();
+  await foto(p, 'cel-espera');
+  await p.waitForSelector('text=Slide refeito.');
+  assert.equal(await p.locator('.espera').count(), 0);
+  await normal();
+  for (const [rota, nome] of [['#/nova', 'nova'], ['#/banco', 'banco'], ['#/turmas', 'turmas']]) {
+    await p.goto(`${base}/${rota}`);
+    await p.waitForSelector('#app h1, #app h2');
+    if (await p.locator('.mais-opcoes summary').count()) await p.locator('.mais-opcoes summary').click();
+    if (rota === '#/turmas') await p.getByRole('button', { name: 'Cadastrar turma' }).click();
+    await p.waitForTimeout(300);
+    await foto(p, `cel-${nome}-aberta`);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, `${rota}: rolagem lateral`);
+  }
   await p.setViewportSize({ width: 1280, height: 900 });
 });
 

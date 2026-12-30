@@ -2,7 +2,7 @@
 // Navegação por rotas no endereço (#/aulas, #/aula/<id>, ...).
 
 import { iniciarSessao, telaLogin, sair, sessao, nomeUsuario, abrirDefinirSenha } from './js/sessao.js?v=__VERSAO__';
-import { el, $, substituir, botao, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
+import { el, $, substituir, botao, ocupado, aviso, mostrarErro } from './js/ui.js?v=__VERSAO__';
 import { get } from './js/api.js?v=__VERSAO__';
 import { seloDeUso } from './core/texto.js?v=__VERSAO__';
 import { telaAula } from './js/views/aula.js?v=__VERSAO__';
@@ -26,6 +26,7 @@ const ITENS_MENU = [
 
 const ctx = {
   navegar: (hash) => { location.hash = hash; },
+  recarregar: () => rotear(),
   novaAulaDe: (dados) => { preenchimento = dados; location.hash = '#/nova'; },
 };
 
@@ -49,7 +50,7 @@ function desenharMenu() {
     el('div', { classe: 'usuario' }, [
       el('span', { classe: 'meta', texto: nomeUsuario() }),
       sessao.supabase ? botao('Senha', () => abrirDefinirSenha(), 'botao botao-pequeno') : null,
-      botao('Sair', async () => { await sair(); history.replaceState(null, '', '#/aulas'); rotear(); }, 'botao botao-pequeno'),
+      botao('Sair', ocupado('Saindo…', async () => { await sair(); history.replaceState(null, '', '#/aulas'); rotear(); }), 'botao botao-pequeno'),
     ])
   );
 }
@@ -72,43 +73,47 @@ export async function atualizarUso() {
 }
 window.addEventListener('proff:uso', atualizarUso);
 
+let navegacao = 0; // número da navegação atual: a resposta atrasada de uma tela anterior não mexe na nova
+
 async function rotear() {
+  const vez = ++navegacao;
   sairDaTela?.();
   sairDaTela = null;
   desenharMenu();
   atualizarUso();
   if (!sessao.usuario) return telaLogin(app, () => { location.hash = location.hash || '#/aulas'; rotear(); });
 
-  const [, rota, parametro] = (location.hash || '#/aulas').split('/');
   window.scrollTo(0, 0);
+  // cada tela desenha no seu próprio container: se o professor já saiu dela, o que chegar depois cai fora da página
+  const tela = el('div');
+  substituir(app, tela);
   try {
-    switch (rota) {
-      case 'nova': {
-        const dados = preenchimento || {};
-        preenchimento = null;
-        return await telaNovaAula(app, ctx, dados);
-      }
-      case 'aula':
-        sairDaTela = await telaAula(app, parametro, ctx);
-        return;
-      case 'turmas':
-        return await telaTurmas(app);
-      case 'turma':
-        return await telaPainelTurma(app, parametro);
-      case 'bimestre':
-        return await telaBimestre(app);
-      case 'sequencia':
-        sairDaTela = await telaSequencia(app, parametro, ctx);
-        return;
-      case 'banco':
-        return await telaBanco(app);
-      case 'comunidade':
-        return await telaComunidade(app, ctx);
-      default:
-        return await telaAulas(app);
-    }
+    const limpar = await abrirTela(tela);
+    if (typeof limpar !== 'function') return;
+    if (vez === navegacao) sairDaTela = limpar;
+    else limpar(); // saiu antes de a tela terminar de abrir: para o acompanhamento dela
   } catch (erro) {
-    mostrarErro(app, erro);
+    mostrarErro(tela, erro, rotear);
+  }
+}
+
+/** Desenha a tela do endereço atual. Devolve a função de limpeza, se a tela tiver uma. */
+function abrirTela(tela) {
+  const [, rota, parametro] = (location.hash || '#/aulas').split('/');
+  switch (rota) {
+    case 'nova': {
+      const dados = preenchimento || {};
+      preenchimento = null;
+      return telaNovaAula(tela, ctx, dados);
+    }
+    case 'aula': return telaAula(tela, parametro, ctx);
+    case 'turmas': return telaTurmas(tela);
+    case 'turma': return telaPainelTurma(tela, parametro);
+    case 'bimestre': return telaBimestre(tela);
+    case 'sequencia': return telaSequencia(tela, parametro, ctx);
+    case 'banco': return telaBanco(tela);
+    case 'comunidade': return telaComunidade(tela, ctx);
+    default: return telaAulas(tela);
   }
 }
 
