@@ -634,7 +634,7 @@
     const area = el('div');
     function mostrar() {
       const q = lista[i];
-      const feedback = el('div');
+      const feedback = el('div', { role: 'status' });
       const botoes = q.alternativas.map((a, k) => el('button', { classe: 'alternativa', texto: `${'ABCDE'[k]}) ${a}` }));
       botoes.forEach((b, k) => b.addEventListener('click', () => {
         botoes.forEach((x) => (x.disabled = true));
@@ -662,6 +662,7 @@
     let respondidas = 0;
     return el('div', {}, lista.map((v, indice) => {
       const linha = el('div', { classe: 'vf' });
+      const retorno = el('div', { role: 'status' }); // já na página, para o leitor de tela anunciar a resposta
       const responder = (resposta) => {
         linha.querySelectorAll('button').forEach((b) => (b.disabled = true));
         const acertou = resposta === v.verdadeiro;
@@ -669,7 +670,7 @@
         const fb = el('div', { classe: 'feedback ' + (acertou ? 'ok' : 'nao') }, [
           el('strong', { texto: (acertou ? '✅ ' : '❌ ') + (v.verdadeiro ? 'Verdadeiro. ' : 'Falso. ') }), el('span', { texto: v.explicacao || '' }),
         ]);
-        linha.append(fb);
+        retorno.append(fb);
         matematica(fb);
         if (++respondidas === lista.length) jogoConcluido();
       };
@@ -677,6 +678,7 @@
         el('button', { classe: 'botao botao-pequeno', texto: '👍 Verdadeiro', onclick: () => responder(true) }),
         el('button', { classe: 'botao botao-pequeno', texto: '👎 Falso', onclick: () => responder(false) }),
       ]));
+      linha.append(retorno);
       return linha;
     }));
   }
@@ -713,7 +715,7 @@
   function jogoDesafios(lista) {
     let feitos = 0;
     return el('div', {}, lista.map((d, indice) => {
-      const fb = el('div');
+      const fb = el('div', { role: 'status' });
       const idResposta = novoId();
       const entrada = el('input', { type: 'text', id: idResposta, inputmode: 'decimal', placeholder: 'ex.: 12,5' });
       let tentativas = 0;

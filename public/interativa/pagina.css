@@ -130,7 +130,7 @@ a { color: var(--azul-medio); }
 .vf { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-bottom: 1px dashed var(--borda); padding: 10px 0; }
 .vf:last-child { border-bottom: none; }
 .vf .afirmacao { flex: 1 1 260px; }
-.vf .feedback { flex-basis: 100%; margin-top: 4px; }
+.vf > [role="status"]:not(:empty) { flex-basis: 100%; margin-top: 4px; }
 .pares { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pares .coluna { display: grid; gap: 8px; align-content: start; }
 .par { cursor: pointer; border: 2px solid var(--borda); background: #fff; border-radius: 12px; padding: 10px 12px; text-align: center; transition: all .2s; }
